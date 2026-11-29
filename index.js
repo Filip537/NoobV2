@@ -2485,7 +2485,9 @@ Reason: **Blacklist Expired**`
     }
   }
 
+if (remaining.length !== blacklistData.length) {
   saveBlacklist(remaining);
+}
 
 }, 60000);
 const LEGEND_QUESTS = {
@@ -11177,16 +11179,36 @@ if (interaction.customId.startsWith("approve_")) {
 
   // save approved blacklist permanently
   const saveResult =
-  await addBlacklistEntrySafe({
-    growid: growid.trim(),
-    reason,
-    proof,
-    addedBy: `<@${ownerId}>`,
-    approvedBy: `<@${interaction.user.id}>`,
-    imageUrl: imageUrl || null,
-    createdAt: Date.now()
+  const saveResult = await addBlacklistEntrySafe({
+  growid: growid.trim(),
+  reason,
+  proof: "Report System",
+  addedBy: "Report",
+  approvedBy: `<@${interaction.user.id}>`,
+  imageUrl: imageUrl || null,
+  createdAt: Date.now()
+});
+
+if (!saveResult.success) {
+  throw new Error(`Could not save ${growid}`);
+}
+
+if (saveResult.alreadyExists) {
+  embed.setColor("Orange").setFooter({
+    text: "Already Blacklisted"
   });
 
+  return interaction.update({
+    embeds: [embed],
+    components: []
+  });
+}
+
+await finalChannel.send({
+  content: message
+});
+
+await sendBlacklistSeparator(finalChannel);
 if (!saveResult.success) {
   throw new Error(
     `Could not permanently save ${growid}`
