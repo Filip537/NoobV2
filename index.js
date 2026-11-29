@@ -9241,9 +9241,11 @@ await sendBlistLog(client, {
   const channel = client.channels.cache.get("1481767733304623235");
 
   await channel.send({
-    embeds: [embed],
-    components: [row]
-  });
+  embeds: [embed],
+  components: [row],
+  nonce: interaction.id,
+  enforceNonce: true
+});
 
   return interaction.reply({
     content: "✅ Blacklist request submitted.",
@@ -9291,9 +9293,11 @@ try {
   );
 
   await channel.send({
-    embeds: [embed],
-    components: [row]
-  });
+  embeds: [embed],
+  components: [row],
+  nonce: interaction.id,
+  enforceNonce: true
+});
 
   return interaction.editReply({
   content: "✅ Your report has been submitted (BETA)."
@@ -11072,9 +11076,15 @@ if (
       }
 
       if (saveResult.alreadyExists) {
-        embed.setColor("Orange").setFooter({
-          text: "Already Blacklisted"
-        });
+        embed.spliceFields(2, 1, {
+  name: "Status",
+  value: "Already Blacklisted",
+  inline: true
+});
+
+embed.setColor("Orange").setFooter({
+  text: "Already Blacklisted"
+});
 
         return await interaction.editReply({
           embeds: [embed],
@@ -11096,14 +11106,26 @@ if (
 
       await sendBlacklistSeparator(finalChannel);
 
-      embed.setColor("Green").setFooter({
-        text: "Blacklisted via Report"
-      });
+      embed.spliceFields(2, 1, {
+  name: "Status",
+  value: "Approved",
+  inline: true
+});
+
+embed.setColor("Green").setFooter({
+  text: "Blacklisted via Report"
+});
 
     } else {
-      embed.setColor("Red").setFooter({
-        text: "Report Denied"
-      });
+      embed.spliceFields(2, 1, {
+  name: "Status",
+  value: "Denied",
+  inline: true
+});
+
+embed.setColor("Red").setFooter({
+  text: "Report Denied"
+});
     }
 
     return await interaction.editReply({
