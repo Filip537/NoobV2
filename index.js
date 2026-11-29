@@ -3799,6 +3799,15 @@ async function logSpkUsage(interaction) {
   }
 }
 client.on("interactionCreate", async (interaction) => {
+
+  // Prevent duplicate interaction execution
+  if (activeInteractions.has(interaction.id)) return;
+
+  activeInteractions.add(interaction.id);
+
+  setTimeout(() => {
+    activeInteractions.delete(interaction.id);
+  }, 15 * 60 * 1000).unref();
 if (interaction.commandName === "sendnoti") {
   if (!interaction.memberPermissions?.has(
     PermissionFlagsBits.Administrator
@@ -9158,12 +9167,6 @@ if (isGuardian) {
     message += `\n${image.url}`;
   }
 
-  await finalChannel.send({
-    content: message
-  });
-
-  await sendBlacklistSeparator(finalChannel);
-
   const saveResult = await addBlacklistEntrySafe({
     growid: growid.trim(),
     reason,
@@ -9178,6 +9181,19 @@ if (isGuardian) {
   if (!saveResult.success) {
     throw new Error(`Could not permanently save ${growid}`);
   }
+
+  if (saveResult.alreadyExists) {
+  return interaction.reply({
+    content: `**${growid}** is already blacklisted.`,
+    ephemeral: true
+  });
+}
+
+await finalChannel.send({
+  content: message
+});
+
+await sendBlacklistSeparator(finalChannel);
 await sendBlistLog(client, {
   action: "GUARDIAN DIRECT BLACKLIST",
   user: interaction.user,
@@ -11159,8 +11175,6 @@ if (interaction.customId.startsWith("approve_")) {
   const imageUrl = interaction.message.embeds[0].image?.url;
   if (imageUrl) message += `\n${imageUrl}`;
 
-  await finalChannel.send({ content: message });
-await sendBlacklistSeparator(finalChannel);
   // save approved blacklist permanently
   const saveResult =
   await addBlacklistEntrySafe({
@@ -11178,6 +11192,23 @@ if (!saveResult.success) {
     `Could not permanently save ${growid}`
   );
 }
+
+if (saveResult.alreadyExists) {
+  embed.setColor("Orange").setFooter({
+    text: "Already Blacklisted"
+  });
+
+  return interaction.update({
+    embeds: [embed],
+    components: []
+  });
+}
+
+await finalChannel.send({
+  content: message
+});
+
+await sendBlacklistSeparator(finalChannel);
 await sendBlistLog(client, {
   action: "BLACKLIST APPROVED",
   user: interaction.user,
