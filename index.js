@@ -1141,6 +1141,7 @@ function buildStatsEmbed(
     .setTimestamp();
 }
 const activeInteractions = new Set();
+const blacklistReviewLocks = new Set();
 const client = new Client({
     rest: {
     makeRequest: fetch
@@ -1567,7 +1568,7 @@ let blacklistSaveQueue = Promise.resolve();
 function addBlacklistEntrySafe(entry) {
 
   blacklistSaveQueue =
-    blacklistSaveQueue.then(async () => {
+blacklistSaveQueue.catch(() => {}).then(async () => {
 
       const blacklist = loadBlacklist();
       const wantedGrowID =
@@ -9252,7 +9253,14 @@ await sendBlistLog(client, {
 
 // ================= REPORT PLAYER (BETA) =================
 if (interaction.commandName === "report") {
-
+try {
+  await interaction.deferReply({
+    ephemeral: true
+  });
+} catch (error) {
+  console.error("[DUPLICATE REPORT]", error.message);
+  return;
+}
   const growid = interaction.options.getString("growid");
   const reason = interaction.options.getString("reason");
   const proof = interaction.options.getAttachment("proof");
@@ -9287,10 +9295,9 @@ if (interaction.commandName === "report") {
     components: [row]
   });
 
-  return interaction.reply({
-    content: "✅ Your report has been submitted (BETA).",
-    ephemeral: true
-  });
+  return interaction.editReply({
+  content: "✅ Your report has been submitted (BETA)."
+});
 }
 // ================= ADD BIRTHDAY =================
 if (interaction.commandName === "addbirthday") {
@@ -11004,50 +11011,112 @@ if (
     return wyr.handleButton(interaction);
   }
 
-  // ===== BLACKLIST APPROVE / DENY =====
-  // ===== REPORT SYSTEM =====
-if (interaction.customId.startsWith("report_blacklist_") || interaction.customId.startsWith("report_deny_")) {
+// ===== REPORT SYSTEM =====
+if (
+  interaction.customId.startsWith("report_blacklist_") ||
+  interaction.customId.startsWith("report_deny_")
+) {
+  if (blacklistReviewLocks.has(interaction.message.id)) {
+    return interaction.reply({
+      content: "This report is already being processed.",
+      ephemeral: true
+    }).catch(() => {});
+  }
 
-  const embed = EmbedBuilder.from(interaction.message.embeds[0]);
-  const fields = embed.data.fields;
+  blacklistReviewLocks.add(interaction.message.id);
 
-  const growid = fields.find(f => f.name === "GrowID").value;
-  const reason = fields.find(f => f.name === "Reason").value;
+  try {
+    await interaction.deferUpdate();
 
-  if (interaction.customId.startsWith("report_blacklist_")) {
+    const freshMessage = await interaction.channel.messages.fetch({
+      message: interaction.message.id,
+      force: true
+    });
 
-    const finalChannel = await client.channels.fetch(APPROVED_CHANNEL);
+    if (!freshMessage.components.length) return;
 
-    let message = `**GrowID**: ${growid}
+    const embed = EmbedBuilder.from(
+      freshMessage.embeds[0]
+    );
+
+    const fields = embed.data.fields;
+
+    const growid = fields.find(
+      f => f.name === "GrowID"
+    ).value;
+
+    const reason = fields.find(
+      f => f.name === "Reason"
+    ).value;
+
+    if (interaction.customId.startsWith("report_blacklist_")) {
+
+      const finalChannel = await client.channels.fetch(
+        APPROVED_CHANNEL
+      );
+
+      const imageUrl = freshMessage.embeds[0].image?.url;
+
+      const saveResult = await addBlacklistEntrySafe({
+        growid: growid.trim(),
+        reason,
+        proof: "Report System",
+        addedBy: "Report",
+        approvedBy: `<@${interaction.user.id}>`,
+        imageUrl: imageUrl || null,
+        createdAt: Date.now()
+      });
+
+      if (!saveResult.success) {
+        throw new Error(`Failed to save ${growid}`);
+      }
+
+      if (saveResult.alreadyExists) {
+        embed.setColor("Orange").setFooter({
+          text: "Already Blacklisted"
+        });
+
+        return await interaction.editReply({
+          embeds: [embed],
+          components: []
+        });
+      }
+
+      let message = `**GrowID**: ${growid}
 **Reason**: ${reason}
 **Blacklisted & Proof By**: Report System`;
 
-    const imageUrl = interaction.message.embeds[0].image?.url;
-    if (imageUrl) message += `\n${imageUrl}`;
+      if (imageUrl) {
+        message += `\n${imageUrl}`;
+      }
 
-    await finalChannel.send({ content: message });
-await sendBlacklistSeparator(finalChannel);
-    // SAVE TO JSON
-    await addBlacklistEntrySafe({
-      growid: growid.trim(),
-      reason,
-      proof: "Report System",
-      addedBy: "Report",
-      approvedBy: `<@${interaction.user.id}>`,
-      imageUrl: imageUrl || null,
-      createdAt: Date.now()
+      await finalChannel.send({
+        content: message
+      });
+
+      await sendBlacklistSeparator(finalChannel);
+
+      embed.setColor("Green").setFooter({
+        text: "Blacklisted via Report"
+      });
+
+    } else {
+      embed.setColor("Red").setFooter({
+        text: "Report Denied"
+      });
+    }
+
+    return await interaction.editReply({
+      embeds: [embed],
+      components: []
     });
 
-    embed.setColor("Green").setFooter({ text: "Blacklisted via Report" });
+  } catch (error) {
+    console.error("[REPORT SYSTEM ERROR]", error);
 
-  } else {
-    embed.setColor("Red").setFooter({ text: "Report Denied" });
+  } finally {
+    blacklistReviewLocks.delete(interaction.message.id);
   }
-
-  return interaction.update({
-    embeds: [embed],
-    components: []
-  });
 }
 // ================= UNBLACKLIST APPROVE / DENY =================
 if (
@@ -11178,12 +11247,11 @@ if (interaction.customId.startsWith("approve_")) {
   if (imageUrl) message += `\n${imageUrl}`;
 
   // save approved blacklist permanently
-  const saveResult =
   const saveResult = await addBlacklistEntrySafe({
   growid: growid.trim(),
   reason,
-  proof: "Report System",
-  addedBy: "Report",
+  proof,
+  addedBy: `<@${ownerId}>`,
   approvedBy: `<@${interaction.user.id}>`,
   imageUrl: imageUrl || null,
   createdAt: Date.now()
@@ -11191,28 +11259,6 @@ if (interaction.customId.startsWith("approve_")) {
 
 if (!saveResult.success) {
   throw new Error(`Could not save ${growid}`);
-}
-
-if (saveResult.alreadyExists) {
-  embed.setColor("Orange").setFooter({
-    text: "Already Blacklisted"
-  });
-
-  return interaction.update({
-    embeds: [embed],
-    components: []
-  });
-}
-
-await finalChannel.send({
-  content: message
-});
-
-await sendBlacklistSeparator(finalChannel);
-if (!saveResult.success) {
-  throw new Error(
-    `Could not permanently save ${growid}`
-  );
 }
 
 if (saveResult.alreadyExists) {
