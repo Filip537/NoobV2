@@ -3884,6 +3884,14 @@ async function logSpkUsage(interaction) {
   }
 }
 client.on("interactionCreate", async (interaction) => {
+  // Prevent duplicate interaction execution
+if (activeInteractions.has(interaction.id)) return;
+
+activeInteractions.add(interaction.id);
+
+setTimeout(() => {
+  activeInteractions.delete(interaction.id);
+}, 15 * 60 * 1000).unref();
 // ==========================================
 // BLACKLIST EDIT BUTTON
 // ==========================================
@@ -4046,14 +4054,7 @@ if (
     });
   }
 }
-  // Prevent duplicate interaction execution
-  if (activeInteractions.has(interaction.id)) return;
 
-  activeInteractions.add(interaction.id);
-
-  setTimeout(() => {
-    activeInteractions.delete(interaction.id);
-  }, 15 * 60 * 1000).unref();
 if (interaction.commandName === "sendnoti") {
   if (!interaction.memberPermissions?.has(
     PermissionFlagsBits.Administrator
@@ -9317,7 +9318,7 @@ const images = [
   interaction.options.getAttachment("image3")
 ].filter(Boolean);
 
-const image = images[0] || null;
+
 const imageUrls = images.map(img => img.url);
   const durationInput = interaction.options.getString("duration");
 await sendBlistLog(client, {
@@ -9396,9 +9397,20 @@ await sendBlistLog(client, {
     });
   }
 
-  if (image) {
-    embed.setImage(image.url);
-  }
+  const proofEmbeds = [];
+
+if (images.length > 0) {
+  embed.setImage(images[0].url);
+}
+
+for (let i = 1; i < images.length; i++) {
+  proofEmbeds.push(
+    new EmbedBuilder()
+      .setColor("Red")
+      .setTitle(`Proof Image ${i + 1}`)
+      .setImage(images[i].url)
+  );
+}
 
   const isGuardian = GUARDIAN_BLACKLIST_ROLES.some(roleId =>
   interaction.member.roles.cache.has(roleId)
@@ -11521,17 +11533,22 @@ if (interaction.customId.startsWith("approve_")) {
 **Reason**: ${reason}
 **Blacklisted & Proof By**: ${proof}`;
 
-  const imageUrl = interaction.message.embeds[0].image?.url;
-  if (imageUrl) message += `\n${imageUrl}`;
+  const imageUrls = interaction.message.embeds
+  .map(e => e.image?.url)
+  .filter(Boolean);
 
-  // save approved blacklist permanently
-  const saveResult = await addBlacklistEntrySafe({
+if (imageUrls.length) {
+  message += "\n" + imageUrls.join("\n");
+}
+
+const saveResult = await addBlacklistEntrySafe({
   growid: growid.trim(),
   reason,
   proof,
   addedBy: `<@${ownerId}>`,
   approvedBy: `<@${interaction.user.id}>`,
-  imageUrl: imageUrl || null,
+  imageUrl: imageUrls[0] || null,
+  imageUrls: imageUrls,
   createdAt: Date.now()
 });
 
@@ -11544,10 +11561,10 @@ if (saveResult.alreadyExists) {
     text: "Already Blacklisted"
   });
 
-  return interaction.update({
-    embeds: [embed],
-    components: []
-  });
+return interaction.update({
+  embeds: [embed, ...interaction.message.embeds.slice(1)],
+  components: []
+});
 }
 
 await finalChannel.send({
@@ -11587,7 +11604,7 @@ await sendBlistLog(client, {
     });
 }
 return interaction.update({
-  embeds: [embed],
+  embeds: [embed, ...interaction.message.embeds.slice(1)],
   components: []
 });
   }
