@@ -1563,6 +1563,88 @@ function saveBlacklist(data) {
     return false;
   }
 }
+function canEditBlacklist(interaction) {
+  return (
+    interaction.user.id === OWNER_ID ||
+    interaction.memberPermissions?.has("Administrator") ||
+    GUARDIAN_BLACKLIST_ROLES.some(id =>
+      interaction.member?.roles?.cache?.has(id)
+    ) ||
+    interaction.member?.roles?.cache?.has(BLIST_ROLE)
+  );
+}
+
+function createBlacklistEditModal(
+  customId,
+  growid,
+  reason,
+  proof
+) {
+  const modal = new ModalBuilder()
+    .setCustomId(customId)
+    .setTitle("Edit Blacklist");
+
+  const growidInput = new TextInputBuilder()
+    .setCustomId("blist_growid")
+    .setLabel("GrowID")
+    .setStyle(TextInputStyle.Short)
+    .setMaxLength(50)
+    .setValue(String(growid).slice(0, 50))
+    .setRequired(true);
+
+  const reasonInput = new TextInputBuilder()
+    .setCustomId("blist_reason")
+    .setLabel("Reason")
+    .setStyle(TextInputStyle.Paragraph)
+    .setMaxLength(1000)
+    .setValue(String(reason).slice(0, 1000))
+    .setRequired(true);
+
+  const proofInput = new TextInputBuilder()
+    .setCustomId("blist_proof")
+    .setLabel("Proof By - Discord User ID")
+    .setStyle(TextInputStyle.Short)
+    .setMaxLength(100)
+    .setValue(
+      String(proof)
+        .replace(/[<@!>]/g, "")
+        .slice(0, 100)
+    )
+    .setRequired(true);
+
+  modal.addComponents(
+    new ActionRowBuilder().addComponents(growidInput),
+    new ActionRowBuilder().addComponents(reasonInput),
+    new ActionRowBuilder().addComponents(proofInput)
+  );
+
+  return modal;
+}
+
+function readBlacklistEdit(interaction) {
+  const growid = interaction.fields
+    .getTextInputValue("blist_growid").trim();
+
+  const reason = interaction.fields
+    .getTextInputValue("blist_reason").trim();
+
+  const proofId = interaction.fields
+    .getTextInputValue("blist_proof")
+    .replace(/[<@!>]/g, "")
+    .trim();
+
+  if (!growid || !reason || !/^\d{17,20}$/.test(proofId)) {
+    throw new Error(
+      "Enter a valid GrowID, reason and Discord user ID."
+    );
+  }
+
+  return {
+    growid,
+    reason,
+    proof: `<@${proofId}>`
+  };
+}
 let blacklistSaveQueue = Promise.resolve();
 
 function addBlacklistEntrySafe(entry) {
@@ -3802,7 +3884,168 @@ async function logSpkUsage(interaction) {
   }
 }
 client.on("interactionCreate", async (interaction) => {
+// ==========================================
+// BLACKLIST EDIT BUTTON
+// ==========================================
 
+if (
+  interaction.isButton() &&
+  interaction.customId.startsWith("blist_edit_")
+) {
+  const ownerId = interaction.customId.split("_").pop();
+
+  if (
+    interaction.user.id !== ownerId &&
+    !canEditBlacklist(interaction)
+  ) {
+    return interaction.reply({
+      content: "You cannot edit this blacklist request.",
+      ephemeral: true
+    });
+  }
+
+  const fields = interaction.message.embeds[0]?.fields;
+
+  if (!fields) {
+    return interaction.reply({
+      content: "Blacklist request not found.",
+      ephemeral: true
+    });
+  }
+
+  const growid = fields.find(
+    f => f.name === "GrowID"
+  )?.value;
+
+  const reason = fields.find(
+    f => f.name === "Reason"
+  )?.value;
+
+  const proof = fields.find(
+    f => f.name === "Proof By"
+  )?.value;
+
+  if (!growid || !reason || !proof) {
+    return interaction.reply({
+      content: "Invalid blacklist request.",
+      ephemeral: true
+    });
+  }
+
+  return interaction.showModal(
+    createBlacklistEditModal(
+      `blist_pending_modal_${interaction.message.id}`,
+      growid,
+      reason,
+      proof
+    )
+  );
+}
+
+// ==========================================
+// PENDING BLACKLIST EDIT MODAL
+// ==========================================
+
+if (
+  interaction.isModalSubmit() &&
+  interaction.customId.startsWith("blist_pending_modal_")
+) {
+  await interaction.deferReply({ ephemeral: true });
+
+  try {
+    const messageId = interaction.customId.split("_").pop();
+
+    const channel = await client.channels.fetch(
+      PENDING_CHANNEL
+    );
+
+    const message = await channel.messages.fetch(messageId);
+
+    const editButton = message.components
+      .flatMap(row => row.components)
+      .find(button =>
+        button.customId?.startsWith("blist_edit_")
+      );
+
+    if (!editButton) {
+      return interaction.editReply({
+        content: "This request has already been processed."
+      });
+    }
+
+    const ownerId = editButton.customId.split("_").pop();
+
+    if (
+      interaction.user.id !== ownerId &&
+      !canEditBlacklist(interaction)
+    ) {
+      return interaction.editReply({
+        content: "You cannot edit this request."
+      });
+    }
+
+    const { growid, reason, proof } =
+      readBlacklistEdit(interaction);
+
+    const embed = EmbedBuilder.from(message.embeds[0]);
+
+    const oldGrowid = embed.data.fields.find(
+      f => f.name === "GrowID"
+    )?.value;
+
+    const fields = embed.data.fields.map(field => {
+      if (field.name === "GrowID") {
+        return { ...field, value: growid };
+      }
+
+      if (field.name === "Reason") {
+        return { ...field, value: reason };
+      }
+
+      if (field.name === "Proof By") {
+        return { ...field, value: proof };
+      }
+
+      return field;
+    });
+
+    embed.setFields(fields);
+
+    embed.setFooter({
+      text: `Edited by ${interaction.user.tag} • Pending Approval`
+    });
+
+    await message.edit({
+      embeds: [
+        embed,
+        ...message.embeds.slice(1)
+      ],
+      components: message.components
+    });
+
+    await sendBlistLog(client, {
+      action: "PENDING BLACKLIST EDITED",
+      user: interaction.user,
+      growid,
+      reason,
+      details:
+        `**Previous GrowID:** ${oldGrowid}\n` +
+        `**Proof By:** ${proof}\n` +
+        `**Message:** ${message.url}`
+    });
+
+    return interaction.editReply({
+      content: "Blacklist request successfully updated."
+    });
+
+  } catch (error) {
+    console.error("[BLACKLIST EDIT]", error);
+
+    return interaction.editReply({
+      content: error.message || "Failed to edit blacklist."
+    });
+  }
+}
   // Prevent duplicate interaction execution
   if (activeInteractions.has(interaction.id)) return;
 
@@ -9068,7 +9311,14 @@ if (interaction.commandName === "addblist") {
   const growid = interaction.options.getString("growid");
   const reason = interaction.options.getString("reason");
   const proofUser = interaction.options.getUser("proof");
-  const image = interaction.options.getAttachment("image");
+const images = [
+  interaction.options.getAttachment("image1"),
+  interaction.options.getAttachment("image2"),
+  interaction.options.getAttachment("image3")
+].filter(Boolean);
+
+const image = images[0] || null;
+const imageUrls = images.map(img => img.url);
   const durationInput = interaction.options.getString("duration");
 await sendBlistLog(client, {
   action: "ADD BLACKLIST COMMAND USED",
@@ -9166,9 +9416,9 @@ if (isGuardian) {
     message += `\n**Duration**: ${durationText}`;
   }
 
-  if (image) {
-    message += `\n${image.url}`;
-  }
+  if (imageUrls.length) {
+  message += "\n" + imageUrls.join("\n");
+}
 
   const saveResult = await addBlacklistEntrySafe({
     growid: growid.trim(),
@@ -9176,7 +9426,8 @@ if (isGuardian) {
     proof: `${proofUser}`,
     addedBy: `<@${interaction.user.id}>`,
     approvedBy: `<@${interaction.user.id}> (Guardian Direct)`,
-    imageUrl: image?.url || null,
+imageUrl: imageUrls[0] || null,
+imageUrls: imageUrls,
     expiresAt,
     createdAt: Date.now()
   });
@@ -9236,17 +9487,22 @@ await sendBlistLog(client, {
     .setLabel("Deny")
     .setStyle(ButtonStyle.Danger);
 
-  const row = new ActionRowBuilder().addComponents(approve, deny);
+const edit = new ButtonBuilder()
+  .setCustomId(`blist_edit_${interaction.user.id}`)
+  .setLabel("Edit")
+  .setStyle(ButtonStyle.Secondary);
+
+const row = new ActionRowBuilder()
+  .addComponents(approve, deny, edit);
 
   const channel = client.channels.cache.get("1481767733304623235");
 
   await channel.send({
-  embeds: [embed],
+  embeds: [embed, ...proofEmbeds],
   components: [row],
   nonce: interaction.id,
   enforceNonce: true
 });
-
   return interaction.reply({
     content: "✅ Blacklist request submitted.",
     ephemeral: true
