@@ -283,11 +283,13 @@ new SlashCommandBuilder()
   .addStringOption(o =>
     o.setName("growid")
       .setDescription("GrowID")
+      .setMaxLength(50)
       .setRequired(true)
   )
   .addStringOption(o =>
     o.setName("reason")
       .setDescription("Reason")
+      .setMaxLength(1000)
       .setRequired(true)
   )
   .addUserOption(o =>
@@ -301,9 +303,28 @@ new SlashCommandBuilder()
       .setRequired(false)
   )
   .addAttachmentOption(o =>
-    o.setName("image")
-      .setDescription("Upload proof (optional)")
+    o.setName("image1")
+      .setDescription("First proof image")
       .setRequired(false)
+  )
+  .addAttachmentOption(o =>
+    o.setName("image2")
+      .setDescription("Second proof image")
+      .setRequired(false)
+  )
+  .addAttachmentOption(o =>
+    o.setName("image3")
+      .setDescription("Third proof image")
+      .setRequired(false)
+  ),
+
+new SlashCommandBuilder()
+  .setName("editblist")
+  .setDescription("Edit an approved blacklist message")
+  .addStringOption(o =>
+    o.setName("messageid")
+      .setDescription("Blacklist message ID")
+      .setRequired(true)
   ),
   new SlashCommandBuilder()
   .setName('addreaction')
