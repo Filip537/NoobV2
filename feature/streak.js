@@ -373,8 +373,6 @@ async function sendNotification(
 
   const user = getUser(data, userId);
 
-  // Do not send expired restoration requests
-
   if (type === "broken") {
     if (
       !user.pending ||
@@ -384,72 +382,73 @@ async function sendNotification(
     ) {
       delete data.notifications[notificationId];
       saveData(data);
-
       return true;
     }
   }
 
   try {
-    const channel =
-      client.channels.cache.get(
-        NOTIFICATION_CHANNEL
-      ) ||
-      await client.channels.fetch(
-        NOTIFICATION_CHANNEL
-      );
+    const channel = await client.channels.fetch(
+      "1577150826747797605",
+      { force: true }
+    );
 
-    if (
-      !channel ||
-      typeof channel.send !== "function"
-    ) {
-      throw new Error(
-        "Notification channel unavailable."
-      );
+    if (!channel) {
+      throw new Error("Notification channel not found.");
     }
 
-    const components =
-      type === "broken" && token
-        ? restoreButtons(userId, token)
-        : [];
+    if (typeof channel.send !== "function") {
+      throw new Error("Channel does not support messages.");
+    }
 
-    const sent = await channel.send({
+    console.log(
+      `[STREAK] Sending notification to #${channel.name} (${channel.id})`
+    );
+
+    const payload = {
       content: getNotificationText(
         userId,
         streak,
         type
       ),
-
-      components,
-
       allowedMentions: {
         parse: [],
-        users: [userId],
-        repliedUser: false
+        users: [userId]
       }
-    });
+    };
+
+    if (type === "broken" && token) {
+      payload.components = restoreButtons(
+        userId,
+        token
+      );
+    }
+
+    const sent = await channel.send(payload);
 
     delete data.notifications[notificationId];
 
     saveData(data);
 
     console.log(
-      `[STREAK] Notification sent: ${sent.id}`
+      `[STREAK] SUCCESS: ${sent.id}`
     );
 
     return true;
 
   } catch (error) {
     console.error(
-      "[STREAK] Notification failed:",
-      error.message
+      "[STREAK] NOTIFICATION FAILED",
+      {
+        channelId: "1577150826747797605",
+        code: error.code,
+        status: error.status,
+        message: error.message
+      }
     );
-
-    // Keep notification for automatic retry
 
     return false;
   }
 }
-
 // ==========================================
 // RETRY FAILED NOTIFICATIONS
 // ==========================================
@@ -746,11 +745,13 @@ async function handleMessage(
     // ======================================
 
     await react(
-      message,
-      type === "broken"
-        ? "💔"
-        : "🔥"
-    );
+  message,
+  !delivered
+    ? "⚠️"
+    : type === "broken"
+      ? "💔"
+      : "🔥"
+);
 
     if (!delivered) {
       console.log(
