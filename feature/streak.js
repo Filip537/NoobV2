@@ -531,7 +531,7 @@ const isTester = userId === TEST_USER_ID;
     // ALREADY SUBMITTED TODAY
     // ======================================
 
-    if (user.lastDay === today) {
+if (!isTester && user.lastDay === today) {
       await react(message, "☑️");
 
       // Retry any unsent notifications
@@ -553,7 +553,7 @@ const isTester = userId === TEST_USER_ID;
     // EXISTING RESTORATION REQUEST
     // ======================================
 
-    if (user.pending) {
+if (user.pending && !isTester) {
       if (
         user.pending.expiresAt > Date.now() &&
         user.pending.day === today
@@ -609,7 +609,9 @@ const isTester = userId === TEST_USER_ID;
     // DUPLICATE SCREENSHOT
     // ======================================
 
-    const freshHashes = hashes.filter(
+    const freshHashes = isTester
+  ? hashes
+  : hashes.filter(
       hash => !data.images[hash]
     );
 
@@ -635,20 +637,33 @@ const isTester = userId === TEST_USER_ID;
         )
       : null;
 
-    let type;
+let type;
 
-    // First streak
+// Developer testing bypass
 
-    if (
-      !user.lastDay ||
-      user.streak === 0
-    ) {
-      user.streak = 1;
-      user.lastDay = today;
-      user.total += 1;
+if (isTester) {
+  user.streak += 1;
+  user.lastDay = today;
+  user.total += 1;
+  user.pending = null;
 
-      type = "first";
-    }
+  type = user.streak === 1
+    ? "first"
+    : "continued";
+}
+
+// First streak
+
+else if (
+  !user.lastDay ||
+  user.streak === 0
+) {
+  user.streak = 1;
+  user.lastDay = today;
+  user.total += 1;
+
+  type = "first";
+}
 
     // Consecutive daily streak
 
