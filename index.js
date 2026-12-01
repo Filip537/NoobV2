@@ -318,6 +318,7 @@ const dice = require("./commands/dice.js");
 const quote = require("./commands/quote.js");
 const renderWorld = require("./commands/renderworld.js");
 const surgery = require("./feature/surgery.js");
+const streak = require("./feature/streak.js");
 const {
   handleCrime,
   handleCrimeButton
@@ -2027,16 +2028,37 @@ async function checkBirthdays(forceCheck = false) {
       member.user.globalName ||
       member.user.username;
 
-    await birthdayChatChannel.send({
-      content:
-        `🎉 Today is <@${member.id}>'s birthday!\n\n` +
-        `Happy Birthday, **${nickname}**! ` +
-        `Everyone please wish them an amazing birthday! 🎂`,
-      allowedMentions: {
-        users: [member.id]
-      }
-    }).catch(err => {
-      console.error("Birthday message failed:", err);
+    const birthdayEmbed = new EmbedBuilder()
+  .setColor("#FF69B4")
+  .setTitle("🎂 Happy Birthday!")
+  .setThumbnail(
+    member.user.displayAvatarURL({
+      size: 256
+    })
+  )
+  .setDescription(
+    `Today is <@${member.id}>'s special day!\n\n` +
+    `Wishing you an amazing birthday filled with ` +
+    `happiness, success, and unforgettable memories.\n\n` +
+    `Everyone, let's wish them a happy birthday! 🎉`
+  )
+  .setFooter({
+    text: "NoobV2 • Birthday Celebration"
+  })
+  .setTimestamp();
+
+try {
+  await birthdayChatChannel.send({
+    content: `<@${member.id}>`,
+    embeds: [birthdayEmbed],
+    allowedMentions: {
+      users: [member.id]
+    }
+  });
+} catch (error) {
+  console.error("Birthday notification failed:", error);
+  continue;
+}
     });
 
     await member.send({
@@ -12695,6 +12717,8 @@ client.on("roleUpdate", async (oldRole, newRole) => {
 
   await sendLog(ROLE_LOG_CHANNEL, embed);
 });
+streak.init(client);
+
 client.login(process.env.TOKEN);
 
 module.exports = client;
