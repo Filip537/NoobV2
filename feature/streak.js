@@ -1,17 +1,13 @@
-
-const {
-    EmbedBuilder,
-    ActionRowBuilder,
-    ButtonBuilder,
-    ButtonStyle,
-    AttachmentBuilder
-} = require("discord.js");
-
-const { createWorker } = require("tesseract.js");
-const sharp = require("sharp");
-const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
+
+const {
+  EmbedBuilder,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle
+} = require("discord.js");
 
 // ==========================================
 // CONFIGURATION
@@ -20,673 +16,738 @@ const path = require("path");
 const STREAK_CHANNEL = "1440699324739621066";
 const NOTIFICATION_CHANNEL = "1577150826747797605";
 
-const WEBHOOK_NAME = "Streak";
+const TIMEZONE = "Asia/Vientiane";
 
-const WEBHOOK_AVATAR =
-    "https://cdn.discordapp.com/attachments/1446501509708910704/1577151556304896191/IMG_0717.png?ex=6b0f8459&is=6b0e32d9&hm=b6fb79fd54145d993ffe7cac6195a91aa26dba7d1d16b332e137c535ff2debb9&";
+const DATA_FILE = path.join(
+  __dirname,
+  "../data/streaks.json"
+);
 
-const TIMEZONE = "America/New_York";
-const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
+const MAX_RESTORE_TIME = 24 * 60 * 60 * 1000;
 
-const DATA_FOLDER = path.join(__dirname, "../data");
-const DATA_FILE = path.join(DATA_FOLDER, "streaks.json");
-
-const ORANGE = 0xff8c00;
-
-let worker = null;
-let webhook = null;
-let queue = Promise.resolve();
-
-const registeredClients = new WeakSet();
+const locks = new Set();
+const initialized = new WeakSet();
 
 // ==========================================
 // DATABASE
 // ==========================================
 
-if (!fs.existsSync(DATA_FOLDER)) {
-    fs.mkdirSync(DATA_FOLDER, { recursive: true });
-}
+function loadData() {
+  if (!fs.existsSync(DATA_FILE)) {
+    return {
+      users: {},
+      images: {}
+    };
+  }
 
-if (!fs.existsSync(DATA_FILE)) {
-    fs.writeFileSync(
-        DATA_FILE,
-        JSON.stringify({ users: {}, images: {} }, null, 2)
-    );
-}
-
-const database = JSON.parse(
+  const data = JSON.parse(
     fs.readFileSync(DATA_FILE, "utf8")
-);
+  );
 
-database.users ??= {};
-database.images ??= {};
+  data.users ||= {};
+  data.images ||= {};
 
-function saveData() {
-    const temporary = DATA_FILE + ".tmp";
+  return data;
+}
 
-    fs.writeFileSync(
-        temporary,
-        JSON.stringify(database, null, 2)
-    );
+function saveData(data) {
+  fs.mkdirSync(path.dirname(DATA_FILE), {
+    recursive: true
+  });
 
-    fs.renameSync(temporary, DATA_FILE);
+  const temp = DATA_FILE + ".tmp";
+
+  fs.writeFileSync(
+    temp,
+    JSON.stringify(data, null, 2)
+  );
+
+  fs.renameSync(temp, DATA_FILE);
 }
 
 // ==========================================
 // DATE SYSTEM
 // ==========================================
 
-function getDate(timestamp = Date.now()) {
-    const parts = new Intl.DateTimeFormat("en-CA", {
-        timeZone: TIMEZONE,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit"
-    }).formatToParts(new Date(timestamp));
+function getDay(timestamp = Date.now()) {
+  const parts = new Intl.DateTimeFormat(
+    "en-CA",
+    {
+      timeZone: TIMEZONE,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }
+  ).formatToParts(new Date(timestamp));
 
-    const get = type =>
-        parts.find(p => p.type === type).value;
+  const get = type =>
+    parts.find(p => p.type === type).value;
 
-    return `${get("year")}-${get("month")}-${get("day")}`;
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+function getMonth() {
+  return getDay().slice(0, 7);
 }
 
 function dayDifference(first, second) {
-    return Math.round(
-        (
-            Date.parse(second + "T00:00:00Z") -
-            Date.parse(first + "T00:00:00Z")
-        ) / 86400000
-    );
-}
-
-function getUser(id) {
-    if (!database.users[id]) {
-        database.users[id] = {
-            streak: 0,
-            highest: 0,
-            total: 0,
-            lastDate: null,
-            restoreMonth: "",
-            restoresUsed: 0,
-            pending: null
-        };
-    }
-
-    const user = database.users[id];
-    const month = getDate().slice(0, 7);
-
-    if (user.restoreMonth !== month) {
-        user.restoreMonth = month;
-        user.restoresUsed = 0;
-    }
-
-    return user;
-}
-
-function restoreLimit(streak) {
-    if (streak >= 100) return 6;
-    if (streak >= 50) return 5;
-    if (streak >= 20) return 4;
-    return 3;
+  return Math.round(
+    (
+      Date.parse(second + "T00:00:00Z") -
+      Date.parse(first + "T00:00:00Z")
+    ) / 86400000
+  );
 }
 
 // ==========================================
-// SCREENSHOT VERIFICATION
+// USER DATA
 // ==========================================
 
-async function getWorker() {
-    if (!worker) {
-        worker = await createWorker("eng");
-    }
-
-    return worker;
-}
-
-async function downloadImage(attachment) {
-    if (attachment.size > MAX_IMAGE_SIZE) {
-        throw new Error("Image is too large.");
-    }
-
-    const response = await fetch(attachment.url, {
-        signal: AbortSignal.timeout(20000)
-    });
-
-    if (!response.ok) {
-        throw new Error("Unable to download image.");
-    }
-
-    const buffer = Buffer.from(
-        await response.arrayBuffer()
-    );
-
-    if (buffer.length > MAX_IMAGE_SIZE) {
-        throw new Error("Image is too large.");
-    }
-
-    return buffer;
-}
-
-async function verifyScreenshot(attachment) {
-    const buffer = await downloadImage(attachment);
-
-    const metadata = await sharp(buffer, {
-        limitInputPixels: 40000000
-    }).metadata();
-
-    if (!["png", "jpeg", "webp"].includes(metadata.format)) {
-        return { valid: false };
-    }
-
-    if (metadata.width < 300 || metadata.height < 200) {
-        return { valid: false };
-    }
-
-    // Normalize image before generating duplicate hash.
-    const normalized = await sharp(buffer)
-        .rotate()
-        .resize(512, 512, { fit: "fill" })
-        .removeAlpha()
-        .raw()
-        .toBuffer();
-
-    const hash = crypto
-        .createHash("sha256")
-        .update(normalized)
-        .digest("hex");
-
-    if (database.images[hash]) {
-        return { valid: false, duplicate: true };
-    }
-
-    // Improve readability for OCR.
-    const processed = await sharp(buffer)
-        .rotate()
-        .resize({
-            width: 1800,
-            withoutEnlargement: false
-        })
-        .grayscale()
-        .normalize()
-        .sharpen()
-        .png()
-        .toBuffer();
-
-    const ocr = await getWorker();
-
-    const result = await ocr.recognize(processed);
-
-    const text = result.data.text
-        .toLowerCase()
-        .replace(/,/g, ".")
-        .replace(/\s+/g, " ");
-
-    const hasTimeCommand =
-        /\/\s*time\b/.test(text) ||
-        /\b(?:server|current|growtopia)\s+time\b/.test(text) ||
-        /\btime\s+is\b/.test(text);
-
-    const hasClock =
-        /\b\d{1,2}:\d{2}(?::\d{2})?\b/.test(text);
-
-    const hasRating =
-        /\/\s*rate\s*5\s*\.\s*99\b/.test(text) ||
-        /\b(?:rate|rated|rating)\b.{0,60}\b5\s*\.\s*99\b/.test(text) ||
-        /\b5\s*\.\s*99\b.{0,60}\b(?:rate|rated|rating)\b/.test(text);
-
-    return {
-        valid: hasTimeCommand && hasClock && hasRating,
-        hash,
-        text
+function getUser(data, userId) {
+  if (!data.users[userId]) {
+    data.users[userId] = {
+      streak: 0,
+      best: 0,
+      lastDay: null,
+      restores: 0,
+      restoreMonth: getMonth(),
+      pending: null
     };
+  }
+
+  const user = data.users[userId];
+
+  user.streak = Number(user.streak || 0);
+  user.best = Number(user.best || 0);
+
+  if (user.restoreMonth !== getMonth()) {
+    user.restoreMonth = getMonth();
+    user.restores = 0;
+  }
+
+  user.restores = Number(user.restores || 0);
+
+  return user;
+}
+
+function getRestoreLimit(streak) {
+  if (streak >= 100) return 6;
+  if (streak >= 50) return 5;
+  if (streak >= 20) return 4;
+
+  return 3;
 }
 
 // ==========================================
-// WEBHOOK SYSTEM
+// SCREENSHOT DETECTION
 // ==========================================
 
-async function getWebhook(client) {
-    if (webhook) return webhook;
+function isScreenshot(attachment) {
+  const type = String(
+    attachment.contentType || ""
+  ).toLowerCase();
 
-    const channel = await client.channels.fetch(
-        NOTIFICATION_CHANNEL
-    );
+  const name = String(
+    attachment.name || ""
+  ).toLowerCase();
 
-    if (!channel || !channel.isTextBased()) {
-        throw new Error("Invalid notification channel.");
+  return (
+    type.startsWith("image/") ||
+    /\.(png|jpe?g|jfif|webp|gif|bmp|heic|heif|tiff?|avif|ico)$/i.test(name)
+  );
+}
+
+async function getImageHash(attachment) {
+  const response = await fetch(
+    attachment.url,
+    {
+      signal: AbortSignal.timeout(20000)
     }
+  );
 
-    const webhooks = await channel.fetchWebhooks();
+  if (!response.ok) {
+    throw new Error(
+      `Screenshot download failed: ${response.status}`
+    );
+  }
 
-    webhook = webhooks.find(
-        hook =>
-            hook.name === WEBHOOK_NAME &&
-            hook.owner?.id === client.user.id &&
-            hook.token
+  const buffer = Buffer.from(
+    await response.arrayBuffer()
+  );
+
+  return crypto
+    .createHash("sha256")
+    .update(buffer)
+    .digest("hex");
+}
+
+// ==========================================
+// REACTIONS
+// ==========================================
+
+async function react(message, emoji) {
+  try {
+    await message.react(emoji);
+  } catch (error) {
+    console.error(
+      "[STREAK] Reaction failed:",
+      error.message
+    );
+  }
+}
+
+// ==========================================
+// NOTIFICATION SYSTEM
+// ==========================================
+
+async function sendNotification(
+  client,
+  userId,
+  user,
+  type,
+  components = []
+) {
+  const channel = await client.channels.fetch(
+    NOTIFICATION_CHANNEL
+  );
+
+  if (!channel || !channel.isTextBased()) {
+    throw new Error(
+      "Invalid streak notification channel."
+    );
+  }
+
+  let title;
+  let description;
+  let color;
+
+  switch (type) {
+    case "first":
+      title = "🔥 Streak Started!";
+      description =
+        `<@${userId}> has started a rating streak!`;
+      color = 0xff9500;
+      break;
+
+    case "continued":
+      title = "🔥 Streak Continued!";
+      description =
+        `<@${userId}> has successfully continued their streak!`;
+      color = 0xff6600;
+      break;
+
+    case "restore":
+      title = "🔥 Streak Restored!";
+      description =
+        `<@${userId}> has successfully restored their streak!`;
+      color = 0x57f287;
+      break;
+
+    case "broken":
+      title = "💔 Streak Broken";
+      description =
+        `<@${userId}> missed their daily streak.\n\n` +
+        "You can restore your streak using the button below.";
+      color = 0xed4245;
+      break;
+
+    case "reset":
+      title = "🔥 New Streak Started";
+      description =
+        `<@${userId}> has started a new streak.`;
+      color = 0xff9500;
+      break;
+
+    default:
+      title = "Rating Streak";
+      description = `<@${userId}>`;
+      color = 0xff9500;
+  }
+
+  const limit = getRestoreLimit(user.streak);
+
+  const remaining = Math.max(
+    0,
+    limit - user.restores
+  );
+
+  const embed = new EmbedBuilder()
+    .setTitle(title)
+    .setDescription(description)
+    .setColor(color)
+    .addFields(
+      {
+        name: "Current Streak",
+        value: `🔥 **${user.streak}**`,
+        inline: true
+      },
+      {
+        name: "Highest Streak",
+        value: `**${user.best}**`,
+        inline: true
+      },
+      {
+        name: "Restores Remaining",
+        value: `**${remaining}/${limit}**`,
+        inline: true
+      }
+    )
+    .setFooter({
+      text: "NoobV2 • Rating Streaks"
+    })
+    .setTimestamp();
+
+  const sent = await channel.send({
+    content: `<@${userId}>`,
+    embeds: [embed],
+    components,
+    allowedMentions: {
+      users: [userId],
+      roles: [],
+      repliedUser: false
+    }
+  });
+
+  console.log(
+    `[STREAK] Notification sent: ${sent.id}`
+  );
+
+  return sent;
+}
+
+// ==========================================
+// SAFE NOTIFICATION FALLBACK
+// ==========================================
+
+async function notify(
+  client,
+  message,
+  user,
+  type,
+  components = []
+) {
+  try {
+    return await sendNotification(
+      client,
+      message.author.id,
+      user,
+      type,
+      components
+    );
+  } catch (error) {
+    console.error(
+      "[STREAK] Notification failed:",
+      error
     );
 
-    if (webhook) return webhook;
-
+    // Fallback if notification channel fails
     try {
-        const response = await fetch(WEBHOOK_AVATAR, {
-            signal: AbortSignal.timeout(15000)
-        });
-
-        if (!response.ok) {
-            throw new Error("Avatar URL expired.");
-        }
-
-        const avatar = Buffer.from(
-            await response.arrayBuffer()
-        );
-
-        webhook = await channel.createWebhook({
-            name: WEBHOOK_NAME,
-            avatar
-        });
-
-    } catch (error) {
-        console.warn(
-            "[Streak] Custom avatar unavailable:",
-            error.message
-        );
-
-        webhook = await channel.createWebhook({
-            name: WEBHOOK_NAME,
-            avatar: client.user.displayAvatarURL({
-                extension: "png"
-            })
-        });
-    }
-
-    return webhook;
-}
-
-async function notify(client, userId, user, type) {
-    let title;
-    let description;
-
-    if (type === "restored") {
-        title = "🔥 Streak Restored!";
-        description =
-            `<@${userId}> has successfully restored ` +
-            `their **${user.streak}-day rating streak!**`;
-
-    } else if (type === "reset") {
-        title = "🔥 A New Streak Begins!";
-        description =
-            `<@${userId}> has started a new rating streak.`;
-
-    } else if (user.streak === 1) {
-        title = "🔥 First Streak Unlocked!";
-        description =
-            `<@${userId}> has unlocked their first ` +
-            `rating streak!\n\n` +
-            `Keep your streak alive by submitting ` +
-            `your screenshot every day.`;
-
-    } else {
-        title = `🔥 Streak ${user.streak} Reached!`;
-        description =
-            `<@${userId}> has reached a ` +
-            `**${user.streak}-day rating streak!**`;
-    }
-
-    const embed = new EmbedBuilder()
-        .setColor(ORANGE)
-        .setTitle(title)
-        .setDescription(description)
-        .addFields(
-            {
-                name: "Current Streak",
-                value: `🔥 ${user.streak} days`,
-                inline: true
-            },
-            {
-                name: "Highest Streak",
-                value: `🏆 ${user.highest} days`,
-                inline: true
-            }
-        )
-        .setFooter({
-            text: "Rating Streaks • Keep it burning!"
-        })
-        .setTimestamp();
-
-    const payload = {
-        content: `<@${userId}>`,
-        embeds: [embed],
+      return await message.reply({
+        content:
+          `🔥 Current streak: **${user.streak}**\n` +
+          (
+            type === "broken"
+              ? "Your streak is eligible for restoration."
+              : "Your screenshot has been accepted."
+          ),
+        components,
         allowedMentions: {
-            users: [userId]
+          repliedUser: true
         }
-    };
-
-    try {
-        const hook = await getWebhook(client);
-        await hook.send(payload);
-
-    } catch (error) {
-        webhook = null;
-
-        console.error(
-            "[Streak] Webhook failed:",
-            error.message
-        );
-
-        // Fallback if the webhook cannot send.
-        const channel = await client.channels.fetch(
-            NOTIFICATION_CHANNEL
-        );
-
-        await channel.send(payload);
+      });
+    } catch (fallbackError) {
+      console.error(
+        "[STREAK] Fallback failed:",
+        fallbackError
+      );
     }
+  }
 }
 
 // ==========================================
-// RESTORE SYSTEM
+// RESTORE BUTTONS
 // ==========================================
 
-async function sendRestorePanel(client, userId, user) {
-    const channel = await client.channels.fetch(
-        NOTIFICATION_CHANNEL
-    );
-
-    const limit = restoreLimit(user.streak);
-    const remaining = limit - user.restoresUsed;
-
-    const embed = new EmbedBuilder()
-        .setColor(ORANGE)
-        .setTitle("💔 Your Streak Was Broken!")
-        .setDescription(
-            `<@${userId}>, you missed your daily streak.\n\n` +
-            `You can restore your streak or start again.`
+function restoreButtons(userId, token) {
+  return [
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId(
+          `ratingstreak_restore_${userId}_${token}`
         )
-        .addFields(
-            {
-                name: "Previous Streak",
-                value: `${user.streak} days`,
-                inline: true
-            },
-            {
-                name: "Restorations Left",
-                value: `${remaining}/${limit}`,
-                inline: true
-            }
+        .setLabel("Restore Streak")
+        .setEmoji("🔥")
+        .setStyle(ButtonStyle.Success),
+
+      new ButtonBuilder()
+        .setCustomId(
+          `ratingstreak_reset_${userId}_${token}`
         )
-        .setFooter({
-            text: "Only the streak owner can use these buttons."
-        });
+        .setLabel("Start Over")
+        .setStyle(ButtonStyle.Secondary)
+    )
+  ];
+}
 
-    const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-            .setCustomId(`streak_restore_${userId}`)
-            .setLabel("Restore Streak")
-            .setEmoji("🔥")
-            .setStyle(ButtonStyle.Success)
-            .setDisabled(remaining <= 0),
+// ==========================================
+// SCREENSHOT SUBMISSION
+// ==========================================
 
-        new ButtonBuilder()
-            .setCustomId(`streak_reset_${userId}`)
-            .setLabel("Start Again")
-            .setStyle(ButtonStyle.Secondary)
-    );
+async function handleMessage(client, message) {
+  if (!message.guild) return;
+  if (message.author.bot) return;
 
-    await channel.send({
-        content: `<@${userId}>`,
-        embeds: [embed],
-        components: [row],
+  if (message.channel.id !== STREAK_CHANNEL) {
+    return;
+  }
+
+  const attachments = [
+    ...message.attachments.values()
+  ].filter(isScreenshot);
+
+  // Ignore messages without screenshot files
+  if (!attachments.length) return;
+
+  const userId = message.author.id;
+
+  if (locks.has(userId)) return;
+
+  locks.add(userId);
+
+  try {
+    const hashes = [];
+
+    for (const attachment of attachments) {
+      hashes.push(
+        await getImageHash(attachment)
+      );
+    }
+
+    const data = loadData();
+    const user = getUser(data, userId);
+    const today = getDay();
+
+    // Already submitted today
+    if (user.lastDay === today) {
+      await react(message, "☑️");
+
+      await message.reply({
+        content:
+          "You have already submitted your streak today.",
         allowedMentions: {
-            users: [userId]
+          repliedUser: false
         }
-    });
-}
+      });
 
-function completeStreak(user, date, hash, reset = false) {
-    user.streak = reset ? 1 : user.streak + 1;
+      return;
+    }
 
-    user.highest = Math.max(
-        user.highest,
-        user.streak
+    // Prevent duplicate screenshots
+    const duplicate = hashes.some(
+      hash => Boolean(data.images[hash])
     );
 
-    user.total++;
-    user.lastDate = date;
-    user.pending = null;
+    if (duplicate) {
+      await react(message, "❌");
 
-    database.images[hash] = date;
+      await message.reply({
+        content:
+          "This screenshot has already been submitted. " +
+          "Please upload a new screenshot.",
+        allowedMentions: {
+          repliedUser: false
+        }
+      });
 
-    saveData();
-}
-
-// ==========================================
-// MESSAGE HANDLER
-// ==========================================
-
-async function handleMessage(message) {
-    if (!message.guild) return;
-    if (message.author.bot || message.webhookId) return;
-    if (message.channel.id !== STREAK_CHANNEL) return;
-
-    const attachments = [...message.attachments.values()]
-        .filter(attachment =>
-            attachment.contentType?.startsWith("image/") ||
-            /\.(png|jpe?g|webp)$/i.test(attachment.name || "")
-        );
-
-    // Ignore messages without screenshots.
-    if (!attachments.length) return;
-
-    const userId = message.author.id;
-    const user = getUser(userId);
-    const today = getDate(message.createdTimestamp);
-
-    // One accepted screenshot per day.
-    if (user.lastDate === today) {
-        await message.react("⏳").catch(() => {});
-        return;
+      return;
     }
 
-    if (user.pending?.date === today) {
-        await message.react("⏳").catch(() => {});
-        return;
-    }
-
-    await message.react("🔍").catch(() => {});
-
-    try {
-        let verified = null;
-
-        for (const attachment of attachments.slice(0, 3)) {
-            const result = await verifyScreenshot(attachment);
-
-            if (result.valid) {
-                verified = result;
-                break;
-            }
-        }
-
-        if (!verified) {
-            await message.react("❌").catch(() => {});
-            return;
-        }
-
-        const difference = user.lastDate
-            ? dayDifference(user.lastDate, today)
-            : 0;
-
-        if (user.lastDate && difference <= 0) {
-            await message.react("⏳").catch(() => {});
-            return;
-        }
-
-        // First streak or consecutive day.
-        if (!user.lastDate || difference === 1) {
-            completeStreak(
-                user,
-                today,
-                verified.hash
-            );
-
-            await message.react("🔥").catch(() => {});
-
-            await notify(
-                message.client,
-                userId,
-                user,
-                "normal"
-            );
-
-            return;
-        }
-
-        // Missed one day: offer restoration.
-        if (
-            difference === 2 &&
-            user.restoresUsed < restoreLimit(user.streak)
-        ) {
-            user.pending = {
-                date: today,
-                hash: verified.hash
-            };
-
-            // Reserve screenshot against reuse.
-            database.images[verified.hash] = today;
-
-            saveData();
-
-            await sendRestorePanel(
-                message.client,
-                userId,
-                user
-            );
-
-            await message.react("💔").catch(() => {});
-            return;
-        }
-
-        // Too many missed days or no restorations left.
-        completeStreak(
-            user,
-            today,
-            verified.hash,
-            true
-        );
-
-        await message.react("🔥").catch(() => {});
-
-        await notify(
-            message.client,
+    // Existing pending restoration
+    if (user.pending) {
+      if (
+        Date.now() < user.pending.expiresAt &&
+        user.pending.day === today
+      ) {
+        await message.reply({
+          content:
+            "You already have a pending streak restoration. " +
+            "Please use the Restore Streak or Start Over button.",
+          components: restoreButtons(
             userId,
-            user,
-            "reset"
-        );
+            user.pending.token
+          ),
+          allowedMentions: {
+            repliedUser: false
+          }
+        });
 
-    } catch (error) {
-        console.error(
-            "[Streak] Verification error:",
-            error
-        );
+        return;
+      }
 
-        await message.react("⚠️").catch(() => {});
-
-    } finally {
-        const reaction = message.reactions.cache.find(
-            reaction => reaction.emoji.name === "🔍"
-        );
-
-        if (reaction) {
-            await reaction.users
-                .remove(message.client.user.id)
-                .catch(() => {});
-        }
+      user.pending = null;
     }
+
+    let type = "first";
+    let components = [];
+
+    const difference = user.lastDay
+      ? dayDifference(user.lastDay, today)
+      : null;
+
+    // First streak
+    if (!user.lastDay || user.streak === 0) {
+      user.streak = 1;
+      user.lastDay = today;
+
+      type = "first";
+    }
+
+    // Continue streak
+    else if (difference === 1) {
+      user.streak += 1;
+      user.lastDay = today;
+
+      type = "continued";
+    }
+
+    // Missed exactly one day
+    else if (
+      difference === 2 &&
+      user.restores < getRestoreLimit(user.streak)
+    ) {
+      const token = crypto
+        .randomBytes(6)
+        .toString("hex");
+
+      user.pending = {
+        token,
+        day: today,
+        oldStreak: user.streak,
+        expiresAt: Date.now() + MAX_RESTORE_TIME
+      };
+
+      type = "broken";
+
+      components = restoreButtons(
+        userId,
+        token
+      );
+    }
+
+    // Reset streak
+    else {
+      user.streak = 1;
+      user.lastDay = today;
+      user.pending = null;
+
+      type = "reset";
+    }
+
+    user.best = Math.max(
+      user.best,
+      user.streak
+    );
+
+    for (const hash of hashes) {
+      data.images[hash] = {
+        userId,
+        messageId: message.id,
+        timestamp: Date.now()
+      };
+    }
+
+    saveData(data);
+
+    // Notification is sent before reaction
+    await notify(
+      client,
+      message,
+      user,
+      type,
+      components
+    );
+
+    await react(
+      message,
+      type === "broken" ? "💔" : "🔥"
+    );
+
+    console.log(
+      `[STREAK] ${message.author.username}: ` +
+      `${user.streak} | ${type}`
+    );
+
+  } catch (error) {
+    console.error(
+      "[STREAK] Submission error:",
+      error
+    );
+
+    await react(message, "❌");
+
+    await message.reply({
+      content:
+        "Unable to process your screenshot. " +
+        "Please try again or contact an administrator.",
+      allowedMentions: {
+        repliedUser: false
+      }
+    }).catch(console.error);
+
+  } finally {
+    locks.delete(userId);
+  }
 }
 
 // ==========================================
-// BUTTON HANDLER
+// RESTORE INTERACTIONS
 // ==========================================
 
-async function handleButton(interaction) {
-    const match = interaction.customId.match(
-        /^streak_(restore|reset)_(\d+)$/
-    );
+async function handleInteraction(
+  client,
+  interaction
+) {
+  if (!interaction.isButton()) return;
 
-    if (!match) return;
+  const match = interaction.customId.match(
+    /^ratingstreak_(restore|reset)_(\d+)_(\w+)$/
+  );
 
-    const action = match[1];
-    const ownerId = match[2];
+  if (!match) return;
 
-    if (interaction.user.id !== ownerId) {
-        return interaction.reply({
-            content: "This is not your streak.",
-            ephemeral: true
-        });
-    }
+  const [, action, userId, token] = match;
 
+  if (interaction.user.id !== userId) {
+    return interaction.reply({
+      content:
+        "This streak does not belong to you.",
+      ephemeral: true
+    });
+  }
+
+  if (locks.has(userId)) {
+    return interaction.reply({
+      content:
+        "Your streak is currently being processed.",
+      ephemeral: true
+    });
+  }
+
+  locks.add(userId);
+
+  try {
     await interaction.deferUpdate();
 
-    queue = queue.then(async () => {
-        const user = getUser(ownerId);
-        const pending = user.pending;
+    const data = loadData();
+    const user = getUser(data, userId);
+    const pending = user.pending;
 
-        if (!pending || pending.date !== getDate()) {
-            return interaction.followUp({
-                content: "This restoration has expired.",
-                ephemeral: true
-            });
-        }
+    if (
+      !pending ||
+      pending.token !== token ||
+      pending.expiresAt < Date.now() ||
+      pending.day !== getDay()
+    ) {
+      await interaction.editReply({
+        components: []
+      });
 
-        if (action === "restore") {
-            if (user.restoresUsed >= restoreLimit(user.streak)) {
-                return interaction.followUp({
-                    content: "You have no restorations remaining.",
-                    ephemeral: true
-                });
-            }
+      return interaction.followUp({
+        content:
+          "This restoration request is no longer available.",
+        ephemeral: true
+      });
+    }
 
-            user.restoresUsed++;
+    let type;
 
-            completeStreak(
-                user,
-                pending.date,
-                pending.hash
-            );
+    if (action === "restore") {
+      const limit = getRestoreLimit(
+        pending.oldStreak
+      );
 
-        } else {
-            completeStreak(
-                user,
-                pending.date,
-                pending.hash,
-                true
-            );
-        }
-
-        const embed = new EmbedBuilder()
-            .setColor(ORANGE)
-            .setTitle(
-                action === "restore"
-                    ? "🔥 Streak Successfully Restored"
-                    : "🔥 New Streak Started"
-            )
-            .setDescription(
-                `<@${ownerId}>'s current streak is ` +
-                `**${user.streak} days.**`
-            );
-
-        await interaction.editReply({
-            embeds: [embed],
-            components: []
+      if (user.restores >= limit) {
+        return interaction.followUp({
+          content:
+            "You have used all your monthly restorations.",
+          ephemeral: true
         });
+      }
 
-        await notify(
-            interaction.client,
-            ownerId,
-            user,
-            action === "restore" ? "restored" : "reset"
-        );
+      user.streak = pending.oldStreak + 1;
+      user.restores += 1;
 
-    }).catch(error => {
-        console.error("[Streak] Button error:", error);
+      type = "restore";
+
+    } else {
+      user.streak = 1;
+
+      type = "reset";
+    }
+
+    user.lastDay = pending.day;
+
+    user.best = Math.max(
+      user.best,
+      user.streak
+    );
+
+    user.pending = null;
+
+    saveData(data);
+
+    await interaction.editReply({
+      components: []
+    }).catch(console.error);
+
+    try {
+      await sendNotification(
+        client,
+        userId,
+        user,
+        type
+      );
+    } catch (error) {
+      console.error(
+        "[STREAK] Restore notification failed:",
+        error
+      );
+    }
+
+    await interaction.followUp({
+      content:
+        action === "restore"
+          ? `🔥 Streak restored! Current streak: **${user.streak}**`
+          : "🔥 Your new streak has started!",
+      ephemeral: true
     });
+
+  } catch (error) {
+    console.error(
+      "[STREAK] Interaction error:",
+      error
+    );
+
+    const payload = {
+      content:
+        "Unable to process your streak restoration.",
+      ephemeral: true
+    };
+
+    if (
+      interaction.deferred ||
+      interaction.replied
+    ) {
+      await interaction.followUp(payload)
+        .catch(console.error);
+    } else {
+      await interaction.reply(payload)
+        .catch(console.error);
+    }
+
+  } finally {
+    locks.delete(userId);
+  }
 }
 
 // ==========================================
@@ -694,53 +755,43 @@ async function handleButton(interaction) {
 // ==========================================
 
 function init(client) {
-    if (registeredClients.has(client)) return;
+  if (initialized.has(client)) return;
 
-    registeredClients.add(client);
+  initialized.add(client);
 
-    client.on("messageCreate", message => {
-        if (message.channel.id !== STREAK_CHANNEL) return;
-        if (message.author.bot || message.webhookId) return;
-        if (!message.attachments.size) return;
+  client.on("messageCreate", message => {
+    handleMessage(client, message)
+      .catch(error => {
+        console.error(
+          "[STREAK] Message handler:",
+          error
+        );
+      });
+  });
 
-        queue = queue
-            .then(() => handleMessage(message))
-            .catch(error => {
-                console.error("[Streak]", error);
-            });
-    });
+  client.on("interactionCreate", interaction => {
+    handleInteraction(client, interaction)
+      .catch(error => {
+        console.error(
+          "[STREAK] Interaction handler:",
+          error
+        );
+      });
+  });
 
-    client.on("interactionCreate", interaction => {
-        if (!interaction.isButton()) return;
-        if (!interaction.customId.startsWith("streak_")) return;
+  console.log(
+    "[STREAK] Rating streak system initialized."
+  );
 
-        handleButton(interaction).catch(error => {
-            console.error("[Streak]", error);
-        });
-    });
+  console.log(
+    `[STREAK] Submission channel: ${STREAK_CHANNEL}`
+  );
 
-    const initializeWebhook = async () => {
-        try {
-            await getWebhook(client);
-            console.log("[Streak] Webhook ready.");
-        } catch (error) {
-            console.error(
-                "[Streak] Webhook initialization failed:",
-                error.message
-            );
-        }
-    };
-
-    if (client.isReady()) {
-        initializeWebhook();
-    } else {
-        client.once("ready", initializeWebhook);
-    }
-
-    console.log("[Streak] System initialized.");
+  console.log(
+    `[STREAK] Notification channel: ${NOTIFICATION_CHANNEL}`
+  );
 }
 
 module.exports = {
-    init,
-    getUser
+  init
 };
