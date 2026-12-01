@@ -2059,7 +2059,6 @@ try {
   console.error("Birthday notification failed:", error);
   continue;
 }
-    });
 
     await member.send({
       content:
