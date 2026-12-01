@@ -14,7 +14,7 @@ const {
 
 const STREAK_CHANNEL = "1440699324739621066";
 const NOTIFICATION_CHANNEL = "1577150826747797605";
-
+const TEST_USER_ID = "1108921222030426172";
 const TIMEZONE = "Asia/Vientiane";
 
 const DATA_FILE = path.join(
@@ -512,7 +512,8 @@ async function handleMessage(
 
   if (!attachments.length) return;
 
-  const userId = message.author.id;
+const userId = message.author.id;
+const isTester = userId === TEST_USER_ID;
 
   try {
     const data = loadData();
