@@ -799,18 +799,24 @@ async function createInventoryCard(
     startIndex + SLOTS_PER_PAGE
   );
 
-  let itemIndex = 0;
+  
+let itemIndex = 0;
 
-  for (const item of pageItems) {
-    if (!slots[itemIndex]) break;
+for (const item of pageItems) {
 
-    const image = await safeLoadImage(
-      item.imagePath
-    );
+  if (!slots[itemIndex]) break;
 
-    if (!image) continue;
+  const slot = slots[itemIndex++];
 
-    const slot = slots[itemIndex++];
+  const image = await safeLoadImage(
+    item.imagePath
+  );
+
+  ctx.save();
+
+  ctx.imageSmoothingEnabled = false;
+
+  if (image) {
 
     ctx.drawImage(
       image,
@@ -820,15 +826,49 @@ async function createInventoryCard(
       92
     );
 
-    if ((item.amount || 0) > 1) {
-      drawAmount(
-        ctx,
-        item.amount,
-        slot.x + 78,
-        slot.y + 102
-      );
-    }
+  } else {
+
+    const name =
+      item.name ||
+      path.basename(
+        item.imagePath || "Item"
+      )
+        .replace(/\.[^.]+$/, "")
+        .replace(/[_-]/g, " ");
+
+    ctx.font = '14px "Grobold", Arial';
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "center";
+
+    const words = name.split(" ");
+
+    words.slice(0, 4).forEach(
+      (word, index) => {
+
+        ctx.fillText(
+          word,
+          slot.x + slotSize / 2,
+          slot.y + 35 + index * 16,
+          slotSize - 24
+        );
+
+      }
+    );
+
   }
+
+  ctx.textAlign = "right";
+
+  drawAmount(
+    ctx,
+    item.amount,
+    slot.x + slotSize - 12,
+    slot.y + slotSize - 15
+  );
+
+  ctx.restore();
+
+}
 
   return canvas.encode("png");
 }
@@ -1350,7 +1390,12 @@ async function createMyStatCard(user) {
   // 25 EMPTY BACKPACK SLOTS ON RIGHT
   // ======================================
 
-  drawMyStatBackpack(ctx);
+drawMyStatBackpack(ctx);
+
+await drawMyStatItems(
+  ctx,
+  user.id
+);
 
   // ======================================
   // RETURN GENERATED PNG
