@@ -934,25 +934,30 @@ function createPatient(
   username,
   guildId,
   target = null,
-  record = null
+  record = null,
+  selectedMalady = null
 ) {
   let diagnosis;
 
   if (target && record) {
     diagnosis = diagnoses.find(
-      d =>
-        d.isMalady &&
-        d.name === record.name
+      d => d.isMalady && d.name === record.name
     );
 
-    if (!diagnosis) {
-      throw new Error("Unknown malady");
-    }
+  } else if (selectedMalady) {
+    diagnosis = diagnoses.find(
+      d => d.isMalady &&
+      normalize(d.name) === normalize(selectedMalady)
+    );
 
   } else {
     diagnosis = pick(
       diagnoses.filter(d => !d.isMalady)
     );
+  }
+
+  if (!diagnosis) {
+    throw new Error("Unknown malady");
   }
 
   const condition = chance(
@@ -2777,12 +2782,20 @@ async function updatePanel(interaction, p) {
 
 async function execute(interaction) {
   const userId = interaction.user.id;
-
   const target =
     interaction.options.getUser("user");
 
   const guildId = interaction.guildId;
+const selectedMalady =
+  interaction.options.getString("malady");
 
+if (target && selectedMalady) {
+  return interaction.reply({
+    content:
+      "You cannot select a custom malady while treating another member.",
+    ephemeral: true
+  });
+}
   if (!guildId) {
     return interaction.reply({
       content:
@@ -2859,15 +2872,14 @@ async function execute(interaction) {
 
   let patient;
 
-  try {
-    patient = createPatient(
-      userId,
-      interaction.user.username,
-      guildId,
-      target,
-      record
-    );
-
+  patient = createPatient(
+  userId,
+  interaction.user.username,
+  guildId,
+  target,
+  record,
+  selectedMalady
+);
     patient.busy = true;
 
     sessions.set(userId, patient);
