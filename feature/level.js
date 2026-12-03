@@ -559,6 +559,73 @@ async function handleTestLevel(interaction) {
   }
 }
 
+function chargeSurgeryXP(userId, guildId) {
+  const COST = 50;
+
+  if (guildId !== GUILD_ID) {
+    return {
+      success: false,
+      message: "The XP system is unavailable in this server."
+    };
+  }
+
+  const levels = loadLevels();
+
+  if (levels === null) {
+    return {
+      success: false,
+      message: "Unable to access the XP database."
+    };
+  }
+
+  if (!levels[userId]) {
+    levels[userId] = {
+      level: 0,
+      xp: 0,
+      wl: 0
+    };
+  }
+
+  const data = levels[userId];
+
+  if (!Number.isFinite(data.xp) || data.xp < 0) {
+    return {
+      success: false,
+      message: "Invalid XP balance."
+    };
+  }
+
+  const firstUse = data.freeSurgeryUsed !== true;
+  const cost = firstUse ? 0 : COST;
+
+  if (data.xp < cost) {
+    return {
+      success: false,
+      message:
+        `You need **50 XP** to select a malady.\n` +
+        `Current XP: **${data.xp} XP**\n` +
+        `Missing: **${cost - data.xp} XP**`
+    };
+  }
+
+  data.xp -= cost;
+  data.freeSurgeryUsed = true;
+
+  if (!saveLevels(levels)) {
+    return {
+      success: false,
+      message: "Unable to save your XP balance."
+    };
+  }
+
+  return {
+    success: true,
+    free: firstUse,
+    cost,
+    remainingXP: data.xp
+  };
+}
+
 module.exports = {
   handleLevelXP,
   handleMessage: handleLevelXP,
@@ -567,5 +634,6 @@ module.exports = {
   updateLevelRoles,
   importArcaneLevels,
   handleTestLevel,
+  chargeSurgeryXP,
   MAX_LEVEL
 };
