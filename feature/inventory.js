@@ -1,7 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const dev = require("./dev.js");
-
+const { SURGERY_ITEMS } = require("./level.js");
 const {
   AttachmentBuilder,
   ActionRowBuilder,
@@ -50,7 +50,9 @@ const fishFolder = path.join(
 const cookingFolder = path.join(
   __dirname, "..", "images", "cooking"
 );
-
+const surgeryFolder = path.join(
+  __dirname, "..", "images", "surgery"
+);
 const characterPath = path.join(
   __dirname,
   "..",
@@ -618,6 +620,41 @@ function getAllInventoryItems(data) {
     });
   }
 
+  
+// ==========================================
+// SURGERY REWARD ITEMS
+// ==========================================
+
+for (const item of SURGERY_ITEMS) {
+
+  const amount = Number(
+    data.items?.[item.key] || 0
+  );
+
+  if (
+    !Number.isSafeInteger(amount) ||
+    amount <= 0
+  ) {
+    continue;
+  }
+
+  items.push({
+    type: "image",
+    key: item.key,
+    name: item.name,
+    rarity: item.rarity,
+    category: "surgery",
+
+    imagePath: path.join(
+      surgeryFolder,
+      `${item.key}.webp`
+    ),
+
+    amount
+  });
+
+}
+
   return items;
 }
 
@@ -1036,6 +1073,234 @@ function drawMyStatBackpack(ctx) {
 // ==========================================
 // NEW /MYSTAT CANVAS
 // ==========================================
+
+// ==========================================
+// DRAW MYSTAT BACKPACK ITEMS
+// ==========================================
+
+async function drawMyStatItems(ctx, userId) {
+
+  const levels = loadLevels();
+
+  const data = levels[userId] || {
+    wl: 0,
+    items: {},
+    fishBackpack: []
+  };
+
+  const allItems = getAllInventoryItems(data);
+
+  const {
+    columns,
+    rows,
+    slotSize,
+    slotGap,
+    inventoryX,
+    inventoryY
+  } = MYSTAT_CONFIG;
+
+  const capacity = columns * rows;
+
+  // Prioritize currency and surgery rewards.
+
+  const currencyItems = allItems.filter(
+    item =>
+      item.imagePath === wlPath ||
+      item.imagePath === dlPath
+  );
+
+  const surgeryItems = allItems.filter(
+    item => item.category === "surgery"
+  );
+
+  const otherItems = allItems.filter(
+    item =>
+      item.imagePath !== wlPath &&
+      item.imagePath !== dlPath &&
+      item.category !== "surgery"
+  );
+
+  const items = [
+    ...currencyItems,
+    ...surgeryItems,
+    ...otherItems
+  ].slice(0, capacity);
+
+  // Load all item images simultaneously.
+
+  const images = await Promise.all(
+    items.map(item =>
+      safeLoadImage(item.imagePath)
+    )
+  );
+
+  for (let i = 0; i < items.length; i++) {
+
+    const item = items[i];
+    const image = images[i];
+
+    const column = i % columns;
+    const row = Math.floor(i / columns);
+
+    const x =
+      inventoryX +
+      column * (slotSize + slotGap);
+
+    const y =
+      inventoryY +
+      row * (slotSize + slotGap);
+
+    ctx.save();
+
+    ctx.imageSmoothingEnabled = false;
+
+    // ======================================
+    // ITEM IMAGE
+    // ======================================
+
+    if (image) {
+
+      const maxSize = slotSize - 48;
+
+      const scale = Math.min(
+        maxSize / image.width,
+        maxSize / image.height
+      );
+
+      const width = image.width * scale;
+      const height = image.height * scale;
+
+      ctx.drawImage(
+        image,
+        x + (slotSize - width) / 2,
+        y + (slotSize - height) / 2 - 5,
+        width,
+        height
+      );
+
+    } else {
+
+      // Display item name if image is missing.
+
+      let name = item.name;
+
+      if (!name) {
+
+        name = path.basename(
+          item.imagePath || "Item"
+        )
+          .replace(/\.[^.]+$/, "")
+          .replace(/[_-]/g, " ")
+          .replace(/([a-z])([A-Z])/g, "$1 $2");
+
+      }
+
+      if (item.imagePath === wlPath) {
+        name = "World Lock";
+      }
+
+      if (item.imagePath === dlPath) {
+        name = "Diamond Lock";
+      }
+
+      ctx.font = '17px "Grobold", Arial';
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      const words = name.split(/\s+/);
+
+      const lines = [];
+      let line = "";
+
+      for (const word of words) {
+
+        const test = line
+          ? `${line} ${word}`
+          : word;
+
+        if (
+          ctx.measureText(test).width >
+            slotSize - 40 &&
+          line
+        ) {
+
+          lines.push(line);
+          line = word;
+
+        } else {
+
+          line = test;
+
+        }
+
+      }
+
+      if (line) lines.push(line);
+
+      const visibleLines = lines.slice(0, 4);
+
+      const startY =
+        y + slotSize / 2 -
+        ((visibleLines.length - 1) * 20) / 2 -
+        10;
+
+      visibleLines.forEach(
+        (text, index) => {
+
+          ctx.fillText(
+            text,
+            x + slotSize / 2,
+            startY + index * 20,
+            slotSize - 40
+          );
+
+        }
+      );
+
+    }
+
+    // ======================================
+    // ITEM QUANTITY
+    // ======================================
+
+    ctx.textAlign = "right";
+    ctx.textBaseline = "alphabetic";
+
+    drawAmount(
+      ctx,
+      item.amount,
+      x + slotSize - 23,
+      y + slotSize - 23
+    );
+
+    ctx.restore();
+
+  }
+
+  // ======================================
+  // ADDITIONAL STORED ITEMS
+  // ======================================
+
+  if (allItems.length > capacity) {
+
+    ctx.save();
+
+    ctx.font = '22px "Grobold", Arial';
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "center";
+
+    ctx.fillText(
+      `+${allItems.length - capacity} more item types`,
+      MYSTAT_CONFIG.characterCenterX,
+      775
+    );
+
+    ctx.restore();
+
+  }
+
+}
 
 async function createMyStatCard(user) {
   const canvas = createCanvas(
