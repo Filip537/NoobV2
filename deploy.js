@@ -49,6 +49,35 @@ new SlashCommandBuilder()
       .setMinValue(1900)
       .setMaxValue(new Date().getFullYear())
   ),
+  
+new SlashCommandBuilder()
+  .setName("gacha")
+  .setDescription("Open Growtopia items and test your luck")
+  .addStringOption(option =>
+    option
+      .setName("item")
+      .setDescription("Select an item to open")
+      .setRequired(true)
+      .addChoices(
+        {
+          name: "Golden Booty Chest (For luck testing only)",
+          value: "gbc"
+        },
+        {
+          name: "Super Golden Booty Chest (For luck testing only)",
+          value: "sgbc"
+        },
+        {
+          name: "Summer Surprise (For luck testing only)",
+          value: "summer"
+        },
+        {
+          name: "Super Fireworks (For luck testing only)",
+          value: "fireworks"
+        }
+      )
+  ),
+
   new SlashCommandBuilder()
   .setName("sendnoti")
   .setDescription("Send a direct message to a user")
