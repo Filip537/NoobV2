@@ -151,6 +151,25 @@ new SlashCommandBuilder()
       .setName("user")
       .setDescription("Member to treat")
       .setRequired(false)
+  )
+  .addStringOption(option =>
+    option
+      .setName("malady")
+      .setDescription("Choose a malady - first use free, then 50 XP")
+      .setRequired(false)
+      .addChoices(
+        { name: "Torn Punching Muscle", value: "Torn Punching Muscle" },
+        { name: "Gem Cuts", value: "Gem Cuts" },
+        { name: "Broken Heart", value: "Broken Heart" },
+        { name: "Grumbleteeth", value: "Grumbleteeth" },
+        { name: "Chicken Feet", value: "Chicken Feet" },
+        { name: "Chaos Infection", value: "Chaos Infection" },
+        { name: "Lupus", value: "Lupus" },
+        { name: "Brainworms", value: "Brainworms" },
+        { name: "Moldy Guts", value: "Moldy Guts" },
+        { name: "Ecto-Bones", value: "Ecto-Bones" },
+        { name: "Fatty-Liver", value: "Fatty-Liver" }
+      )
   ),
 
 new SlashCommandBuilder()
