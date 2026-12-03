@@ -12,6 +12,7 @@ const path = require("path");
 const cheerio = require("cheerio");
 const { randomUUID } = require("crypto");
 const gameStats = require("./gameStats.js");
+const { chargeSurgeryXP } = require("./level.js");
 // ==========================================
 // CONFIGURATION
 // ==========================================
@@ -2796,6 +2797,18 @@ if (target && selectedMalady) {
     ephemeral: true
   });
 }
+  if (
+  selectedMalady &&
+  !diagnoses.some(
+    d => d.isMalady &&
+    normalize(d.name) === normalize(selectedMalady)
+  )
+) {
+  return interaction.reply({
+    content: "Invalid malady selected.",
+    ephemeral: true
+  });
+}
   if (!guildId) {
     return interaction.reply({
       content:
@@ -2870,16 +2883,38 @@ if (target && selectedMalady) {
     }
   }
 
-  let patient;
+let patient;
 
+try {
   patient = createPatient(
-  userId,
-  interaction.user.username,
-  guildId,
-  target,
-  record,
-  selectedMalady
-);
+    userId,
+    interaction.user.username,
+    guildId,
+    target,
+    record,
+    selectedMalady
+  );
+
+  if (selectedMalady) {
+    const payment = chargeSurgeryXP(
+      userId,
+      guildId
+    );
+
+    if (!payment.success) {
+      return interaction.reply({
+        content: payment.message,
+        ephemeral: true
+      });
+    }
+
+    patient.customMalady = selectedMalady;
+    patient.xpCost = payment.cost;
+
+    patient.feedback = payment.free
+      ? "First custom malady selection is free!"
+      : `50 XP deducted. Remaining XP: ${payment.remainingXP}.`;
+  };
     patient.busy = true;
 
     sessions.set(userId, patient);
