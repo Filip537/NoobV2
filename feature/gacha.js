@@ -1,6 +1,5 @@
 
 const {
-  EmbedBuilder,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle
@@ -424,91 +423,36 @@ function formatRewards(rewards) {
 // BUILD EMBED
 // ==========================================
 
-function buildEmbed(session, result) {
-
+function buildMessage(session, result) {
   const item = ITEMS[session.type];
 
   const jackpot =
     result.rewards.some(r => r.jackpot) ||
     result.bonus?.jackpot === true;
 
-  const embed = new EmbedBuilder()
-
-    .setColor(
-      jackpot
-        ? 0xFFD700
-        : item.color
-    )
-
-    .setTitle(item.name)
-
-    .setDescription(
-      `<@${session.userId}> opened a **${item.name}**.`
-    )
-
-    .addFields(
-      {
-        name: "Rewards",
-        value: formatRewards(result.rewards),
-        inline: false
-      },
-      {
-        name: "Total Opened",
-        value: String(session.opened),
-        inline: true
-      },
-      {
-        name: "Total Items",
-        value: String(session.totalItems),
-        inline: true
-      },
-      {
-        name: "Jackpots",
-        value: String(session.jackpots),
-        inline: true
-      }
-    )
-
-    .setFooter({
-      text: "For luck testing only | Simulated drop rates"
-    });
+  let message =
+    `**${item.name}${jackpot ? " — Jackpot" : ""}**\n\n` +
+    `<@${session.userId}> received:\n` +
+    `${formatRewards(result.rewards)}\n\n` +
+    `**Total Opened:** ${session.opened}\n` +
+    `**Total Items:** ${session.totalItems}\n` +
+    `**Jackpots:** ${session.jackpots}`;
 
   if (session.type === "gbc") {
-
-    embed.addFields(
-      {
-        name: "Super Golden Booty Chest Progress",
-        value: `${session.opened % 100}/100`,
-        inline: true
-      },
-      {
-        name: "Super Chests Received",
-        value: String(session.superChests),
-        inline: true
-      }
-    );
-
+    message +=
+      `\n**Super Chest Progress:** ${session.opened % 100}/100` +
+      `\n**Super Chests Received:** ${session.superChests}`;
   }
 
   if (result.bonus) {
-
-    embed.addFields({
-      name: "Bonus Super Golden Booty Chest",
-      value: formatRewards([result.bonus]),
-      inline: false
-    });
-
+    message +=
+      `\n\n**Bonus Super Golden Booty Chest**\n` +
+      formatRewards([result.bonus]);
   }
 
-  if (jackpot) {
+  message += "\n\n-# For luck testing only.";
 
-    embed.setTitle(
-      `${item.name} — Jackpot`
-    );
-
-  }
-
-  return embed;
+  return message;
 }
 
 // ==========================================
@@ -630,17 +574,15 @@ async function execute(interaction) {
     const result = openGacha(session);
 
     await interaction.editReply({
-      embeds: [
-        buildEmbed(session, result)
-      ],
-      components: [
-        buildButtons(session)
-      ],
-      allowedMentions: {
-        parse: []
-      }
-    });
-
+  content: buildMessage(session, result),
+  embeds: [],
+  components: [
+    buildButtons(session)
+  ],
+  allowedMentions: {
+    parse: []
+  }
+});
   } catch (error) {
 
     console.error(
@@ -795,21 +737,15 @@ async function handleButton(interaction) {
     const result = openGacha(session);
 
     await interaction.editReply({
-
-      embeds: [
-        buildEmbed(session, result)
-      ],
-
-      components: [
-        buildButtons(session)
-      ],
-
-      allowedMentions: {
-        parse: []
-      }
-
-    });
-
+  content: buildMessage(session, result),
+  embeds: [],
+  components: [
+    buildButtons(session)
+  ],
+  allowedMentions: {
+    parse: []
+  }
+});
   } catch (error) {
 
     console.error(
