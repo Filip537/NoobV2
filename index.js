@@ -342,6 +342,7 @@ const business = require("./feature/business.js");
 const botCustomization = require("./feature/levelcard.js");
 const casino = require("./feature/casino.js");
 const pvp = require("./feature/pvp.js");
+const gacha = require("./feature/gacha.js");
 const gamble = require("./feature/gamble.js");
 const level = require("./feature/level.js");
 const stickerGif = require("./feature/stickerGif.js");
@@ -3905,6 +3906,26 @@ async function logSpkUsage(interaction) {
   }
 }
 client.on("interactionCreate", async (interaction) => {
+
+  
+// ==========================================
+// GACHA
+// ==========================================
+
+if (
+  interaction.isChatInputCommand() &&
+  interaction.commandName === "gacha"
+) {
+  return await gacha.execute(interaction);
+}
+
+if (
+  interaction.isButton() &&
+  interaction.customId.startsWith("gacha:")
+) {
+  return await gacha.handleButton(interaction);
+}
+
   // Prevent duplicate interaction execution
 if (activeInteractions.has(interaction.id)) return;
 
