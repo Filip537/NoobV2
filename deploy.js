@@ -172,9 +172,10 @@ new SlashCommandBuilder()
       .setRequired(true)
       .setAutocomplete(true)
   ),
-    new SlashCommandBuilder()
+    
+new SlashCommandBuilder()
   .setName("surgery")
-  .setDescription("Perform a Growtopia surgery")
+  .setDescription("Perform a surgery")
   .addUserOption(option =>
     option
       .setName("user")
@@ -184,20 +185,71 @@ new SlashCommandBuilder()
   .addStringOption(option =>
     option
       .setName("malady")
-      .setDescription("Choose a malady - first use free, then 50 XP")
+      .setDescription(
+        "Choose a malady - first use free, then 50 XP"
+      )
       .setRequired(false)
       .addChoices(
-        { name: "Torn Punching Muscle", value: "Torn Punching Muscle" },
-        { name: "Gem Cuts", value: "Gem Cuts" },
-        { name: "Broken Heart", value: "Broken Heart" },
-        { name: "Grumbleteeth", value: "Grumbleteeth" },
-        { name: "Chicken Feet", value: "Chicken Feet" },
-        { name: "Chaos Infection", value: "Chaos Infection" },
-        { name: "Lupus", value: "Lupus" },
-        { name: "Brainworms", value: "Brainworms" },
-        { name: "Moldy Guts", value: "Moldy Guts" },
-        { name: "Ecto-Bones", value: "Ecto-Bones" },
-        { name: "Fatty-Liver", value: "Fatty-Liver" }
+        {
+          name: "Torn Punching Muscle",
+          value: "Torn Punching Muscle"
+        },
+        {
+          name: "Gem Cuts",
+          value: "Gem Cuts"
+        },
+        {
+          name: "Broken Heart",
+          value: "Broken Heart"
+        },
+        {
+          name: "Grumbleteeth",
+          value: "Grumbleteeth"
+        },
+        {
+          name: "Chicken Feet",
+          value: "Chicken Feet"
+        },
+        {
+          name: "Chaos Infection",
+          value: "Chaos Infection"
+        },
+        {
+          name: "Lupus",
+          value: "Lupus"
+        },
+        {
+          name: "Brainworms",
+          value: "Brainworms"
+        },
+        {
+          name: "Moldy Guts",
+          value: "Moldy Guts"
+        },
+        {
+          name: "Ecto-Bones",
+          value: "Ecto-Bones"
+        },
+        {
+          name: "Fatty-Liver",
+          value: "Fatty-Liver"
+        }
+      )
+  )
+  .addIntegerOption(option =>
+    option
+      .setName("amount")
+      .setDescription(
+        "WLs to spend for higher rewards. Lost if surgery fails."
+      )
+      .setRequired(false)
+      .addChoices(
+        { name: "Free Surgery", value: 0 },
+        { name: "5 World Locks", value: 5 },
+        { name: "10 World Locks", value: 10 },
+        { name: "25 World Locks", value: 25 },
+        { name: "50 World Locks", value: 50 },
+        { name: "100 World Locks", value: 100 }
       )
   ),
 
