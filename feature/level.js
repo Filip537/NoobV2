@@ -626,6 +626,390 @@ function chargeSurgeryXP(userId, guildId) {
   };
 }
 
+
+// ==========================================
+// SURGERY ECONOMY
+// ==========================================
+
+const SURGERY_REWARDS = {
+  0:   { wl: 0,   xp: 10 },
+  5:   { wl: 8,   xp: 15 },
+  10:  { wl: 16,  xp: 20 },
+  25:  { wl: 40,  xp: 35 },
+  50:  { wl: 80,  xp: 50 },
+  100: { wl: 160, xp: 75 }
+};
+
+// Custom simulated surgery item rewards.
+
+const SURGERY_ITEMS = [
+  {
+    key: "surgicalMask",
+    name: "Surgical Mask",
+    rarity: "Common",
+    weight: 2200
+  },
+  {
+    key: "surgicalCap",
+    name: "Surgical Cap",
+    rarity: "Common",
+    weight: 2200
+  },
+  {
+    key: "surgicalGown",
+    name: "Surgical Gown",
+    rarity: "Common",
+    weight: 2100
+  },
+  {
+    key: "hospitalBed",
+    name: "Hospital Bed",
+    rarity: "Uncommon",
+    weight: 1250
+  },
+  {
+    key: "medicalScarf",
+    name: "Medical Scarf",
+    rarity: "Uncommon",
+    weight: 1250
+  },
+  {
+    key: "surgeonMask",
+    name: "Surgeon Mask",
+    rarity: "Rare",
+    weight: 400
+  },
+  {
+    key: "surgeonCap",
+    name: "Surgeon Cap",
+    rarity: "Rare",
+    weight: 400
+  },
+  {
+    key: "surgeryCollectible",
+    name: "Surgery Collectible",
+    rarity: "Epic",
+    weight: 190
+  },
+  {
+    key: "thingamabob",
+    name: "Thingamabob",
+    rarity: "Legendary",
+    weight: 10
+  }
+];
+
+function rollSurgeryItem() {
+  const total = SURGERY_ITEMS.reduce(
+    (sum, item) => sum + item.weight,
+    0
+  );
+
+  let roll = require("crypto").randomInt(total);
+
+  for (const item of SURGERY_ITEMS) {
+    roll -= item.weight;
+
+    if (roll < 0) {
+      return { ...item, amount: 1 };
+    }
+  }
+
+  return {
+    ...SURGERY_ITEMS[0],
+    amount: 1
+  };
+}
+
+// ==========================================
+// START SURGERY PAYMENT
+// ==========================================
+
+function startSurgeryPayment(
+  userId,
+  guildId,
+  sessionId,
+  amount = 0,
+  customMalady = false
+) {
+  amount = Number(amount);
+
+  if (guildId !== GUILD_ID) {
+    return {
+      success: false,
+      message: "Surgery rewards are unavailable in this server."
+    };
+  }
+
+  if (!Object.hasOwn(SURGERY_REWARDS, amount)) {
+    return {
+      success: false,
+      message: "Invalid surgery amount."
+    };
+  }
+
+  const levels = loadLevels();
+
+  if (!levels) {
+    return {
+      success: false,
+      message: "Unable to access your balance."
+    };
+  }
+
+  if (!levels[userId]) {
+    levels[userId] = {
+      level: 0,
+      xp: 0,
+      wl: 0,
+      items: {}
+    };
+  }
+
+  const data = levels[userId];
+
+  const balance = Number(data.wl || 0);
+  const xp = Number(data.xp || 0);
+
+  if (
+    !Number.isSafeInteger(balance) ||
+    balance < 0 ||
+    !Number.isFinite(xp) ||
+    xp < 0
+  ) {
+    return {
+      success: false,
+      message: "Invalid account balance."
+    };
+  }
+
+  if (balance < amount) {
+    return {
+      success: false,
+      message:
+        `You do not have enough World Locks.\n` +
+        `Required: ${amount} WLs\n` +
+        `Balance: ${balance} WLs`
+    };
+  }
+
+  const freeSelection =
+    customMalady &&
+    data.freeSurgeryUsed !== true;
+
+  const xpCost =
+    customMalady && !freeSelection
+      ? 50
+      : 0;
+
+  if (xp < xpCost) {
+    return {
+      success: false,
+      message:
+        `You need ${xpCost} XP to select this malady.\n` +
+        `Current XP: ${xp}`
+    };
+  }
+
+  data.surgeryPayments ??= {};
+
+  if (data.surgeryPayments[sessionId]) {
+    return {
+      success: false,
+      message: "This surgery has already been started."
+    };
+  }
+
+  data.wl = balance - amount;
+  data.xp = xp - xpCost;
+
+  if (customMalady) {
+    data.freeSurgeryUsed = true;
+  }
+
+  data.surgeryPayments[sessionId] = {
+    amount,
+    xpCost,
+    freeSelection,
+    status: "active",
+    createdAt: Date.now()
+  };
+
+  if (!saveLevels(levels)) {
+    return {
+      success: false,
+      message: "Unable to save your surgery payment."
+    };
+  }
+
+  return {
+    success: true,
+    amount,
+    xpCost,
+    freeSelection,
+    balance: data.wl,
+    remainingXP: data.xp
+  };
+}
+
+// ==========================================
+// REFUND FAILED INITIALIZATION
+// ==========================================
+
+function refundSurgeryPayment(userId, sessionId) {
+  const levels = loadLevels();
+
+  if (!levels) return false;
+
+  const data = levels[userId];
+
+  const payment =
+    data?.surgeryPayments?.[sessionId];
+
+  if (!payment || payment.status !== "active") {
+    return false;
+  }
+
+  data.wl =
+    Number(data.wl || 0) + payment.amount;
+
+  data.xp =
+    Number(data.xp || 0) + payment.xpCost;
+
+  if (payment.freeSelection) {
+    data.freeSurgeryUsed = false;
+  }
+
+  payment.status = "refunded";
+  payment.finishedAt = Date.now();
+
+  return saveLevels(levels);
+}
+
+// ==========================================
+// COMPLETE SURGERY
+// ==========================================
+
+function completeSurgeryPayment(
+  userId,
+  sessionId,
+  successful
+) {
+  const levels = loadLevels();
+
+  if (!levels) {
+    return {
+      success: false,
+      message: "Unable to access the reward database."
+    };
+  }
+
+  const data = levels[userId];
+
+  const payment =
+    data?.surgeryPayments?.[sessionId];
+
+  if (!payment) {
+    return {
+      success: false,
+      message: "Surgery payment record not found."
+    };
+  }
+
+  // Prevent duplicate rewards.
+
+  if (payment.status === "completed") {
+    return {
+      success: true,
+      duplicate: true,
+      ...payment.result
+    };
+  }
+
+  if (payment.status !== "active") {
+    return {
+      success: false,
+      message: "This surgery is no longer active."
+    };
+  }
+
+  if (!successful) {
+    payment.status = "failed";
+    payment.finishedAt = Date.now();
+
+    return {
+      success: saveLevels(levels),
+      lost: payment.amount
+    };
+  }
+
+  const reward =
+    SURGERY_REWARDS[payment.amount];
+
+  const item = rollSurgeryItem();
+
+  const oldLevel = Number(data.level || 0);
+
+  data.level = oldLevel;
+
+  data.wl =
+    Number(data.wl || 0) + reward.wl;
+
+  data.xp =
+    Number(data.xp || 0) + reward.xp;
+
+  data.items ??= {};
+
+  data.items[item.key] =
+    Number(data.items[item.key] || 0) + 1;
+
+  // Process level progression.
+
+  while (data.level < MAX_LEVEL) {
+    const needed = getXPNeeded(data.level);
+
+    if (needed <= 0 || data.xp < needed) {
+      break;
+    }
+
+    data.xp -= needed;
+    data.level++;
+  }
+
+  if (data.level >= MAX_LEVEL) {
+    data.level = MAX_LEVEL;
+    data.xp = 0;
+  }
+
+  const result = {
+    wl: reward.wl,
+    xp: reward.xp,
+    profit: reward.wl - payment.amount,
+    amount: payment.amount,
+    balance: data.wl,
+    oldLevel,
+    newLevel: data.level,
+    item
+  };
+
+  payment.status = "completed";
+  payment.finishedAt = Date.now();
+  payment.result = result;
+
+  if (!saveLevels(levels)) {
+    return {
+      success: false,
+      message: "Unable to save surgery rewards."
+    };
+  }
+
+  return {
+    success: true,
+    ...result
+  };
+}
+
+
 module.exports = {
   handleLevelXP,
   handleMessage: handleLevelXP,
@@ -635,5 +1019,13 @@ module.exports = {
   importArcaneLevels,
   handleTestLevel,
   chargeSurgeryXP,
+
+  startSurgeryPayment,
+  refundSurgeryPayment,
+  completeSurgeryPayment,
+
+  SURGERY_REWARDS,
+  SURGERY_ITEMS,
+
   MAX_LEVEL
 };
