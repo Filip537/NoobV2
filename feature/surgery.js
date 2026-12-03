@@ -2942,21 +2942,6 @@ patient.feedback = [
     : ""
 ].filter(Boolean).join("\n");
 
-
-    if (!payment.success) {
-      return interaction.reply({
-        content: payment.message,
-        ephemeral: true
-      });
-    }
-
-    patient.customMalady = selectedMalady;
-    patient.xpCost = payment.cost;
-
-    patient.feedback = payment.free
-      ? "First custom malady selection is free!"
-      : `50 XP deducted. Remaining XP: ${payment.remainingXP}.`;
-  };
     patient.busy = true;
 
     sessions.set(userId, patient);
@@ -3016,6 +3001,90 @@ patient.feedback = [
 // ==========================================
 // BUTTON INTERACTIONS
 // ==========================================
+
+async function sendSurgeryRewards(
+  interaction,
+  patient,
+  result
+) {
+  const embed = new EmbedBuilder();
+
+  if (patient.success) {
+
+    embed
+      .setColor(0x57F287)
+      .setTitle("Surgery Successful!")
+      .setDescription(
+        `<@${patient.userId}> successfully completed the surgery.`
+      )
+      .addFields(
+        {
+          name: "Amount",
+          value: `${result.amount} WLs`,
+          inline: true
+        },
+        {
+          name: "World Locks Received",
+          value: `${result.wl} WLs`,
+          inline: true
+        },
+        {
+          name: "Net Profit",
+          value: `${result.profit} WLs`,
+          inline: true
+        },
+        {
+          name: "Experience",
+          value: `+${result.xp} XP`,
+          inline: true
+        },
+        {
+          name: "Item Reward",
+          value:
+            `${result.item.name} x1\n` +
+            `Rarity: ${result.item.rarity}`,
+          inline: true
+        },
+        {
+          name: "Current Balance",
+          value: `${result.balance} WLs`,
+          inline: true
+        }
+      )
+      .setFooter({
+        text: "Item added to your backpack."
+      });
+
+  } else {
+
+    embed
+      .setColor(0xED4245)
+      .setTitle("Surgery Failed!")
+      .setDescription(
+        `<@${patient.userId}> failed to complete the surgery.`
+      )
+      .addFields(
+        {
+          name: "Amount Lost",
+          value: `${result.lost || 0} WLs`,
+          inline: true
+        },
+        {
+          name: "Rewards",
+          value: "None",
+          inline: true
+        }
+      );
+
+  }
+
+  await interaction.followUp({
+    embeds: [embed],
+    allowedMentions: {
+      parse: []
+    }
+  });
+}
 
 async function handleButton(interaction) {
   if (!interaction.isButton()) {
@@ -3151,10 +3220,16 @@ sessions.set(userId, next);
           next
         );
 
-      } catch (error) {
-        sessions.set(userId, patient);
-        throw error;
+} catch (error) {
 
+  refundSurgeryPayment(
+    userId,
+    next.id
+  );
+
+  sessions.set(userId, patient);
+
+  throw error;
       } finally {
         next.busy = false;
       }
@@ -3193,6 +3268,73 @@ sessions.set(userId, next);
       cureCommitted = cureMalady(patient);
     }
 
+
+// ==========================================
+// PROCESS SURGERY REWARDS
+// ==========================================
+
+let rewardResult = null;
+
+if (
+  patient.finished &&
+  !patient.rewardGranted
+) {
+
+  rewardResult = completeSurgeryPayment(
+    patient.userId,
+    patient.id,
+    patient.success === true
+  );
+
+  if (!rewardResult.success) {
+    throw new Error(
+      rewardResult.message ||
+      "Unable to save surgery rewards."
+    );
+  }
+
+  patient.rewardGranted = true;
+
+  // Prevent rollback after saving rewards.
+
+  previousState = null;
+
+  if (
+    patient.success &&
+    !patient.winRecorded &&
+    !rewardResult.duplicate
+  ) {
+
+    patient.winRecorded = gameStats.addWin(
+      patient.userId,
+      "surgery"
+    );
+
+  }
+
+  if (
+    patient.success &&
+    rewardResult.newLevel >
+      rewardResult.oldLevel
+  ) {
+
+    const member = await interaction.guild.members
+      .fetch(patient.userId)
+      .catch(() => null);
+
+    if (member) {
+
+      await updateLevelRoles(
+        member,
+        rewardResult.newLevel
+      ).catch(console.error);
+
+    }
+
+  }
+
+}
+
 // UPDATE SAME PUBLIC MESSAGE
 
 await updatePanel(
@@ -3200,18 +3342,31 @@ await updatePanel(
   patient
 );
 
-// RECORD SUCCESSFUL SURGERY
+// SEND REWARD NOTIFICATION
 
 if (
-  patient.finished &&
-  patient.success &&
-  !patient.winRecorded
+  rewardResult &&
+  !rewardResult.duplicate &&
+  !patient.rewardAnnounced
 ) {
-  patient.winRecorded = gameStats.addWin(
-    patient.userId,
-    "surgery"
-  );
+
+  patient.rewardAnnounced = true;
+
+  await sendSurgeryRewards(
+    interaction,
+    patient,
+    rewardResult
+  ).catch(error => {
+
+    console.error(
+      "[SURGERY REWARD MESSAGE]",
+      error
+    );
+
+  });
+
 }
+
 
   } catch (error) {
     // Roll back the game action unless the cure
