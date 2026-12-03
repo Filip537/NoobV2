@@ -12,7 +12,13 @@ const path = require("path");
 const cheerio = require("cheerio");
 const { randomUUID } = require("crypto");
 const gameStats = require("./gameStats.js");
-const { chargeSurgeryXP } = require("./level.js");
+const {
+  startSurgeryPayment,
+  refundSurgeryPayment,
+  completeSurgeryPayment,
+  updateLevelRoles,
+  SURGERY_REWARDS
+} = require("./level.js");
 // ==========================================
 // CONFIGURATION
 // ==========================================
@@ -2895,11 +2901,47 @@ try {
     selectedMalady
   );
 
-  if (selectedMalady) {
-    const payment = chargeSurgeryXP(
-      userId,
-      guildId
-    );
+
+const amount =
+  interaction.options.getInteger("amount") ?? 0;
+
+const payment = startSurgeryPayment(
+  userId,
+  guildId,
+  patient.id,
+  amount,
+  Boolean(selectedMalady)
+);
+
+if (!payment.success) {
+  return interaction.reply({
+    content: payment.message,
+    ephemeral: true
+  });
+}
+
+patient.paymentStarted = true;
+patient.amount = amount;
+patient.rewardGranted = false;
+patient.customMalady = selectedMalady;
+patient.xpCost = payment.xpCost;
+
+const rewards = SURGERY_REWARDS[amount];
+
+patient.feedback = [
+  `Amount: ${amount} WLs`,
+  `Success reward: ${rewards.wl} WLs`,
+  `Experience reward: ${rewards.xp} XP`,
+  "Additional random item reward.",
+  selectedMalady
+    ? (
+        payment.freeSelection
+          ? "First malady selection is free."
+          : "50 XP deducted for malady selection."
+      )
+    : ""
+].filter(Boolean).join("\n");
+
 
     if (!payment.success) {
       return interaction.reply({
@@ -2928,7 +2970,15 @@ try {
       patient
     );
 
-  } catch (error) {
+} catch (error) {
+
+    if (patient?.paymentStarted) {
+      refundSurgeryPayment(
+        userId,
+        patient.id
+      );
+    }
+
     sessions.delete(userId);
 
     console.error(
@@ -3064,9 +3114,36 @@ async function handleButton(interaction) {
         patient.guildId
       );
 
-      next.busy = true;
+      
+const payment = startSurgeryPayment(
+  userId,
+  patient.guildId,
+  next.id,
+  0,
+  false
+);
 
-      sessions.set(userId, next);
+if (!payment.success) {
+  await interaction.followUp({
+    content: payment.message,
+    ephemeral: true
+  });
+
+  return;
+}
+
+next.amount = 0;
+next.paymentStarted = true;
+next.rewardGranted = false;
+
+next.feedback =
+  "Free Surgery\n" +
+  "Success reward: 10 XP and one random item.";
+
+next.busy = true;
+
+sessions.set(userId, next);
+
 
       try {
         await updatePanel(
