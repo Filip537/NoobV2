@@ -95,6 +95,9 @@ new SlashCommandBuilder()
       .setRequired(true)
   ),
   new SlashCommandBuilder()
+  .setName("myfuture")
+  .setDescription("Discover your randomly generated future"),
+  new SlashCommandBuilder()
   .setName('addreaction')
   .setDescription('Add ## random emoji reactions to a message')
   .addStringOption(option =>
@@ -133,10 +136,6 @@ new SlashCommandBuilder()
 new SlashCommandBuilder()
   .setName("beg")
   .setDescription("Beg for a small chance to get WL"),
-
-new SlashCommandBuilder()
-  .setName("crime")
-  .setDescription("Commit a risky crime for WL"),
 
 new SlashCommandBuilder()
   .setName("rob")
