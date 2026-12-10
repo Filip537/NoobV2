@@ -331,6 +331,7 @@ const slot = require("./feature/slot.js");
 const chess = require("./feature/chess.js");
 const fishing = require("./feature/fishing.js");
 const furryTest = require("./feature/furrytest.js");
+const myfuture = require("./feature/myfuture.js");
 const task = require("./feature/task.js");
 const music = require("./feature/music.js");
 const trade = require("./feature/trade.js");
@@ -4227,7 +4228,16 @@ if (
   // ==========================================
 // GROWTOPIA CRIME FIGHTING
 // ==========================================
+// ==========================================
+// MY FUTURE SIMULATOR
+// ==========================================
 
+if (
+  interaction.isChatInputCommand() &&
+  interaction.commandName === "myfuture"
+) {
+  return myfuture.execute(interaction);
+}
 if (
   interaction.isChatInputCommand() &&
   interaction.commandName === "crime"
