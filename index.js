@@ -9801,10 +9801,26 @@ const row = new ActionRowBuilder()
 
 const channel = await client.channels.fetch(PENDING_CHANNEL);
 
+await channel.send({
+  embeds: [embed, ...proofEmbeds],
+  files: images.length ? [] : [getBlacklistBanner()],
+  components: [row]
+});
 
+return interaction.editReply({
+  content: "Blacklist request submitted."
+});
+
+} catch (error) {
+  console.error(error);
+  await interaction.deleteReply().catch(() => {});
+}
+}
 // ================= REPORT PLAYER (BETA) =================
 if (interaction.commandName === "report") {
-try {
+await interaction.deferReply({
+  ephemeral: true
+});
   const growid = interaction.options.getString("growid");
   const reason = interaction.options.getString("reason");
   const proof = interaction.options.getAttachment("proof");
@@ -11617,22 +11633,6 @@ if (
         throw new Error(`Failed to save ${growid}`);
       }
 
-      if (saveResult.alreadyExists) {
-        embed.spliceFields(2, 1, {
-  name: "Status",
-  value: "Already Blacklisted",
-  inline: true
-});
-
-embed.setColor("Orange").setFooter({
-  text: "Already Blacklisted"
-});
-
-        return await interaction.editReply({
-          embeds: [embed],
-          components: []
-        });
-      }
 
       let message = `**GrowID**: ${growid}
 **Reason**: ${reason}
