@@ -5675,6 +5675,17 @@ if (interaction.commandName === "roledisplay") {
   // ================= UNBLACKLIST =================
 if (interaction.commandName === "unblist") {
 
+  try {
+    await interaction.deferReply({
+      ephemeral: true
+    });
+  } catch (error) {
+    console.error("[UNBLIST DEFER ERROR]", error);
+    return;
+  }
+
+  try {
+
   const growid = interaction.options.getString("growid");
   const blacklistReason = interaction.options.getString("blacklist_reason");
   const unblacklistReason = interaction.options.getString("unblacklist_reason");
@@ -5763,10 +5774,9 @@ await proofChannel.send({
   files: [getBlacklistBanner()]
 });
 
-  return interaction.reply({
-    content: `✅ **${growid}** has been directly unblacklisted. No approval required.`,
-    ephemeral: true
-  });
+return interaction.editReply({
+  content: `✅ **${growid}** has been directly unblacklisted. No approval required.`
+});
 }
 const embed = new EmbedBuilder()
   .setTitle("Unblacklist Request")
@@ -5808,7 +5818,11 @@ const embed = new EmbedBuilder()
   const row = new ActionRowBuilder().addComponents(approve, deny);
 
   // SAME PROOF / APPROVAL CHANNEL AS BLACKLIST
-  const channel = await client.channels.fetch("1481767733304623235");
+const channel = await client.channels.fetch(PENDING_CHANNEL);
+
+if (!channel?.isTextBased()) {
+  throw new Error("Unblacklist request channel unavailable.");
+}
 
 await channel.send({
   embeds: [embed],
@@ -5816,10 +5830,17 @@ await channel.send({
   components: [row]
 });
 
-  return interaction.reply({
-    content: "✅ Unblacklist request submitted.",
-    ephemeral: true
+  return interaction.editReply({
+    content: "✅ Unblacklist request submitted."
   });
+
+  } catch (error) {
+    console.error("[UNBLIST ERROR]", error);
+
+    return interaction.editReply({
+      content: "❌ Unblacklist processing failed. Please check the blacklist records before retrying."
+    }).catch(console.error);
+  }
 }
 if (interaction.commandName === "howfurry") {
   const target =
@@ -9585,8 +9606,7 @@ if (
   )
 ) {
   return interaction.reply({
-    content: "Please upload valid proof images.",
-    ephemeral: true
+    content: "Please upload valid proof images."
   });
 }
 
@@ -9615,10 +9635,9 @@ await sendBlistLog(client, {
       const match = durationInput.match(/^(\d+)([hd])$/i);
 
       if (!match) {
-        return interaction.reply({
-          content: "❌ Invalid duration format. Use example: 1h, 1d or perma",
-          ephemeral: true
-        });
+return interaction.editReply({
+  content: "❌ Invalid duration format. Use example: 1h, 1d or perma"
+});
       }
 
       const amount = parseInt(match[1]);
@@ -9763,6 +9782,7 @@ await proofChannel.send({
 return interaction.editReply({
   content: saveResult.updated
     ? `**${growid}**'s blacklist has been updated.`
+    : `**${growid}** has been directly blacklisted. No approval required.`
 });
 }
   const approve = new ButtonBuilder()
