@@ -1308,206 +1308,6 @@ function getBotAvatar(user) {
 }
 const BLIST_THUMBNAIL =
   "https://cdn.discordapp.com/attachments/1522529403337183376/1581143534831140976/mini-mod-192x192.png?ex=6b1e0a2a&is=6b1cb8aa&hm=3ab705b102dff47c7f196499414380f2ab7d4746a67424a5472f7a4539b61c8e&";
-
-let blacklistBannerCache = null;
-
-function getBlacklistBanner() {
-  if (blacklistBannerCache) {
-    return {
-      attachment: blacklistBannerCache,
-      name: "blacklist-banner.png"
-    };
-  }
-
-  const { createCanvas } = require("canvas");
-
-  const canvas = createCanvas(800, 220);
-  const ctx = canvas.getContext("2d");
-
-  const W = canvas.width;
-  const H = canvas.height;
-
-  function roundedRect(x, y, w, h, r) {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
-    ctx.closePath();
-  }
-
-  // =========================
-  // BACKGROUND
-  // =========================
-
-  const background = ctx.createLinearGradient(
-    0, 0, W, H
-  );
-
-  background.addColorStop(0, "#4b3c13");
-  background.addColorStop(0.5, "#29220f");
-  background.addColorStop(1, "#15130c");
-
-  ctx.fillStyle = background;
-  ctx.fillRect(0, 0, W, H);
-
-  // Decorative diagonal pattern
-
-  ctx.save();
-  ctx.globalAlpha = 0.045;
-  ctx.strokeStyle = "#ffe49a";
-  ctx.lineWidth = 24;
-
-  for (let x = -220; x < W; x += 65) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x + 220, H);
-    ctx.stroke();
-  }
-
-  ctx.restore();
-
-  // =========================
-  // MAIN PANEL
-  // =========================
-
-  roundedRect(12, 12, 776, 196, 14);
-
-  ctx.fillStyle = "rgba(15, 13, 8, 0.55)";
-  ctx.fill();
-
-  ctx.strokeStyle = "#d7ae4d";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  // =========================
-  // ICON PANEL
-  // =========================
-
-  roundedRect(28, 28, 150, 164, 12);
-
-  ctx.fillStyle = "rgba(255, 229, 161, 0.07)";
-  ctx.fill();
-
-  ctx.strokeStyle = "#ad8d3e";
-  ctx.lineWidth = 1;
-  ctx.stroke();
-
-  // Shield
-
-  const gold = ctx.createLinearGradient(
-    0, 45, 0, 175
-  );
-
-  gold.addColorStop(0, "#ffe89b");
-  gold.addColorStop(1, "#dba72e");
-
-  ctx.beginPath();
-  ctx.moveTo(103, 47);
-  ctx.lineTo(149, 63);
-  ctx.lineTo(149, 111);
-  ctx.quadraticCurveTo(149, 148, 103, 172);
-  ctx.quadraticCurveTo(57, 148, 57, 111);
-  ctx.lineTo(57, 63);
-  ctx.closePath();
-
-  ctx.fillStyle = gold;
-  ctx.fill();
-
-  ctx.strokeStyle = "#fff0b9";
-  ctx.lineWidth = 3;
-  ctx.stroke();
-
-  // Shield inner section
-
-  ctx.beginPath();
-  ctx.moveTo(103, 61);
-  ctx.lineTo(136, 73);
-  ctx.lineTo(136, 111);
-  ctx.quadraticCurveTo(136, 136, 103, 155);
-  ctx.quadraticCurveTo(70, 136, 70, 111);
-  ctx.lineTo(70, 73);
-  ctx.closePath();
-
-  ctx.fillStyle = "#4b3911";
-  ctx.fill();
-
-  // Lock icon
-
-  ctx.beginPath();
-  ctx.arc(103, 92, 11, Math.PI, 0);
-
-  ctx.strokeStyle = "#ffe18a";
-  ctx.lineWidth = 6;
-  ctx.stroke();
-
-  roundedRect(85, 102, 36, 30, 5);
-  ctx.fillStyle = "#ffe18a";
-  ctx.fill();
-
-  // =========================
-  // HEADER TEXT
-  // =========================
-
-  ctx.textAlign = "left";
-  ctx.textBaseline = "alphabetic";
-
-  ctx.font = "bold 16px sans-serif";
-  ctx.fillStyle = "#d6b86b";
-
-  ctx.fillText(
-    "NOOBV2 BLACKLIST SYSTEM",
-    200,
-    52
-  );
-
-  ctx.font = "bold 38px sans-serif";
-  ctx.fillStyle = "#fff1c5";
-  ctx.fillText("MODERATION", 200, 96);
-
-  ctx.font = "bold 29px sans-serif";
-  ctx.fillStyle = "#edc45f";
-  ctx.fillText("BLACKLIST SYSTEM", 200, 130);
-
-  // =========================
-  // EVIDENCE STATUS
-  // =========================
-
-  roundedRect(200, 149, 565, 38, 8);
-
-  ctx.fillStyle = "rgba(255, 226, 154, 0.09)";
-  ctx.fill();
-
-  ctx.strokeStyle = "#b79548";
-  ctx.lineWidth = 1;
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(220, 168, 5, 0, Math.PI * 2);
-  ctx.fillStyle = "#e9bf54";
-  ctx.fill();
-
-  ctx.font = "bold 15px sans-serif";
-  ctx.fillStyle = "#e5d4a7";
-
-  ctx.fillText(
-    "NO IMAGE EVIDENCE ATTACHED",
-    236,
-    174
-  );
-
-  // Generate once and reuse
-
-  blacklistBannerCache = canvas.toBuffer(
-    "image/png"
-  );
-
-  return {
-    attachment: blacklistBannerCache,
-    name: "blacklist-banner.png"
-  };
-}
 async function sendBlistLog(client, {
   action,
   user,
@@ -5756,11 +5556,6 @@ const guardianEmbed = new EmbedBuilder()
       name: "Reason of Unblacklist",
       value: unblacklistReason,
       inline: false
-    },
-    {
-      name: "Approval",
-      value: "Bypassed — Guardian role",
-      inline: false
     }
   )
 
@@ -9687,7 +9482,7 @@ const proofEmbeds = [];
 if (images.length > 0) {
   embed.setImage(images[0].url);
 } else {
-  embed.setImage("attachment://blacklist-banner.png");
+embed.setImage(SERVER_INFO_BANNER);
 }
 
 for (let i = 1; i < images.length; i++) {
@@ -9758,21 +9553,13 @@ const guardianEmbed = EmbedBuilder.from(embed)
       saveResult.updated ? "updated the blacklist for" : "blacklisted"
     } **${growid}**.`
   )
-  .addFields({
-    name: "Approval",
-    value: "Bypassed",
-    inline: false
-  })
   .setFooter({
     text: "NoobV2 Blist System"
   })
   .setTimestamp();
 
 await proofChannel.send({
-  embeds: [guardianEmbed, ...proofEmbeds],
-  files: images.length
-    ? []
-    : [getBlacklistBanner()]
+  embeds: [guardianEmbed, ...proofEmbeds]
 });
 
 return interaction.editReply({
@@ -9803,7 +9590,6 @@ const channel = await client.channels.fetch(PENDING_CHANNEL);
 
 await channel.send({
   embeds: [embed, ...proofEmbeds],
-  files: images.length ? [] : [getBlacklistBanner()],
   components: [row]
 });
 
@@ -11810,7 +11596,9 @@ if (interaction.customId.startsWith("approve_")) {
 const imageUrls = interaction.message.embeds
   .map(e => e.image?.url)
   .filter(url =>
-    url && !url.includes("blacklist-banner.png")
+    url &&
+    !url.includes("blacklist-banner.png") &&
+    !url.includes(SERVER_INFO_BANNER.split("?")[0])
   );
 if (imageUrls.length) {
   message += "\n" + imageUrls.join("\n");
