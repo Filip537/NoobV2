@@ -9560,6 +9560,17 @@ if (interaction.commandName === "wordban") {
 // ================= ADD BLACKLIST =================
 if (interaction.commandName === "addblist") {
 
+  try {
+    await interaction.deferReply({
+      ephemeral: true
+    });
+  } catch (error) {
+    console.error("[ADDBLIST DEFER ERROR]", error);
+    return;
+  }
+
+  try {
+
   const growid = interaction.options.getString("growid");
   const reason = interaction.options.getString("reason");
   const proofUser = interaction.options.getUser("proof");
@@ -9736,11 +9747,11 @@ const guardianEmbed = EmbedBuilder.from(embed)
   )
   .addFields({
     name: "Approval",
-    value: "Bypassed — Guardian role",
+    value: "Bypassed",
     inline: false
   })
   .setFooter({
-    text: "NoobV2 • Moderation System"
+    text: "NoobV2 Blist System"
   })
   .setTimestamp();
 
@@ -9749,11 +9760,9 @@ await proofChannel.send({
   files: images.length ? [] : [getBlacklistBanner()]
 });
 
-return interaction.reply({
+return interaction.editReply({
   content: saveResult.updated
     ? `**${growid}**'s blacklist has been updated.`
-    : `**${growid}** has been directly blacklisted. No approval required.`,
-  ephemeral: true
 });
 }
   const approve = new ButtonBuilder()
@@ -9774,7 +9783,11 @@ const edit = new ButtonBuilder()
 const row = new ActionRowBuilder()
   .addComponents(approve, deny, edit);
 
-  const channel = client.channels.cache.get("1481767733304623235");
+const channel = await client.channels.fetch(PENDING_CHANNEL);
+
+if (!channel?.isTextBased()) {
+  throw new Error("Blacklist request channel unavailable.");
+}
 
 await channel.send({
   embeds: [embed, ...proofEmbeds],
@@ -9785,10 +9798,17 @@ await channel.send({
   nonce: interaction.id,
   enforceNonce: true
 });
-  return interaction.reply({
-    content: "✅ Blacklist request submitted.",
-    ephemeral: true
+  return interaction.editReply({
+    content: "✅ Blacklist request submitted."
   });
+
+} catch (error) {
+  console.error("[ADDBLIST ERROR]", error);
+
+  return interaction.editReply({
+    content: "❌ Blacklist processing failed. Please check the blacklist records before retrying."
+  }).catch(console.error);
+}
 }
 
 // ================= REPORT PLAYER (BETA) =================
