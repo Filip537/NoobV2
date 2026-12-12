@@ -1306,6 +1306,19 @@ function getBotAvatar(user) {
     size: 1024
   });
 }
+const BLIST_THUMBNAIL =
+  "https://cdn.discordapp.com/attachments/1522529403337183376/1581143534831140976/mini-mod-192x192.png?ex=6b1e0a2a&is=6b1cb8aa&hm=3ab705b102dff47c7f196499414380f2ab7d4746a67424a5472f7a4539b61c8e&";
+
+function getBlacklistBanner() {
+  return {
+    attachment: path.join(
+      __dirname,
+      "assets",
+      "blacklist-banner.png"
+    ),
+    name: "blacklist-banner.png"
+  };
+}
 async function sendBlistLog(client, {
   action,
   user,
@@ -1319,12 +1332,8 @@ async function sendBlistLog(client, {
     if (!channel || !channel.isTextBased()) return;
 
     const embed = new EmbedBuilder()
-      .setColor(
-        action.includes("DENIED") ? "Red" :
-        action.includes("UNBLACKLIST") ? "Orange" :
-        action.includes("APPROVED") ? "Green" :
-        "Blue"
-      )
+.setColor("Yellow")
+.setThumbnail(BLIST_THUMBNAIL)
       .setTitle(`Blacklist Log — ${action}`)
       .addFields(
         {
@@ -1651,51 +1660,70 @@ function readBlacklistEdit(interaction) {
 let blacklistSaveQueue = Promise.resolve();
 
 function addBlacklistEntrySafe(entry) {
-
-  blacklistSaveQueue =
-blacklistSaveQueue.catch(() => {}).then(async () => {
-
+  blacklistSaveQueue = blacklistSaveQueue
+    .catch(() => {})
+    .then(async () => {
       const blacklist = loadBlacklist();
-      const wantedGrowID =
-        normalizeGrowID(entry.growid);
 
-      const alreadyExists =
-        blacklist.some(existing =>
-          normalizeGrowID(existing.growid) ===
-          wantedGrowID
-        );
+      const wantedGrowID = normalizeGrowID(entry.growid);
 
-      if (alreadyExists) {
-        console.log(
-          `[BLACKLIST] ${entry.growid} already exists`
-        );
-
-        return {
-          success: true,
-          alreadyExists: true
-        };
+      if (!wantedGrowID) {
+        throw new Error("Invalid GrowID");
       }
 
-      blacklist.push(entry);
+      const index = blacklist.findIndex(existing =>
+        normalizeGrowID(existing.growid) === wantedGrowID
+      );
 
-      const saved =
-        saveBlacklist(blacklist);
+      const updated = index !== -1;
+
+      if (updated) {
+        const previous = blacklist[index];
+
+        blacklist[index] = {
+          ...previous,
+          ...entry,
+
+          createdAt: previous.createdAt || Date.now(),
+          updatedAt: Date.now(),
+
+          expiresAt:
+            entry.expiresAt !== undefined
+              ? entry.expiresAt
+              : previous.expiresAt,
+
+          imageUrl:
+            entry.imageUrl ||
+            previous.imageUrl ||
+            null,
+
+          imageUrls:
+            entry.imageUrls?.length
+              ? entry.imageUrls
+              : previous.imageUrls ||
+                (previous.imageUrl
+                  ? [previous.imageUrl]
+                  : [])
+        };
+
+      } else {
+        blacklist.push(entry);
+      }
+
+      const saved = saveBlacklist(blacklist);
 
       if (!saved) {
         throw new Error(
-          `Failed saving ${entry.growid} to blacklist.json`
+          `Failed saving ${entry.growid}`
         );
       }
 
-      // Verify that THIS EXACT GrowID now exists
-      const verification =
-        loadBlacklist();
+      const verification = loadBlacklist();
 
-      const found =
-        verification.some(existing =>
-          normalizeGrowID(existing.growid) ===
-          wantedGrowID
-        );
+      const found = verification.some(existing =>
+        normalizeGrowID(existing.growid) === wantedGrowID &&
+        existing.reason === entry.reason
+      );
 
       if (!found) {
         throw new Error(
@@ -1704,12 +1732,13 @@ blacklistSaveQueue.catch(() => {}).then(async () => {
       }
 
       console.log(
-        `[BLACKLIST] VERIFIED SAVE: ${entry.growid}`
+        `[BLACKLIST] ${updated ? "UPDATED" : "ADDED"}: ${entry.growid}`
       );
 
       return {
         success: true,
-        alreadyExists: false
+        alreadyExists: false,
+        updated
       };
     });
 
@@ -5505,17 +5534,45 @@ await sendBlistLog(client, {
     `**Original Blacklist Reason:** ${blacklistReason}\n` +
     `**Approval:** Bypassed`
 });
-  await proofChannel.send({
-    content:
-`**Guardian Unblacklist Notification**
+const guardianEmbed = new EmbedBuilder()
+  .setTitle("Guardian Unblacklist Notification")
+  .setColor("Yellow")
+  .setThumbnail(BLIST_THUMBNAIL)
+  .setDescription(
+    `<@${interaction.user.id}> has directly unblacklisted **${growid}**.`
+  )
+  .addFields(
+    {
+      name: "GrowID",
+      value: growid,
+      inline: true
+    },
+    {
+      name: "Reason of Blacklist",
+      value: blacklistReason,
+      inline: false
+    },
+    {
+      name: "Reason of Unblacklist",
+      value: unblacklistReason,
+      inline: false
+    },
+    {
+      name: "Approval",
+      value: "Bypassed — Guardian role",
+      inline: false
+    }
+  )
+  .setImage("attachment://blacklist-banner.png")
+  .setFooter({
+    text: "NoobV2 • Moderation System"
+  })
+  .setTimestamp();
 
-<@${interaction.user.id}> has directly unblacklisted **${growid}**.
-
-**Reason of blacklist:** ${blacklistReason}
-**Reason of unblacklist:** ${unblacklistReason}
-
-**Approval:** Bypassed — Guardian role`
-  });
+await proofChannel.send({
+  embeds: [guardianEmbed],
+  files: [getBlacklistBanner()]
+});
 
   return interaction.reply({
     content: `✅ **${growid}** has been directly unblacklisted. No approval required.`,
@@ -5524,8 +5581,9 @@ await sendBlistLog(client, {
 }
 const embed = new EmbedBuilder()
   .setTitle("Unblacklist Request")
-  .setColor("Orange")
-  .setThumbnail("https://media.discordapp.net/attachments/1413402708949471335/1539412749740679179/happy.png?ex=6a863958&is=6a84e7d8&hm=2f42adb7282563cdcdce2a8f3775b5a8540875574af939cb8ca644765af7dfd5&=&format=webp&quality=lossless")
+.setColor("Yellow")
+.setThumbnail(BLIST_THUMBNAIL)
+.setImage("attachment://blacklist-banner.png")
   .addFields(
     {
       name: "GrowID",
@@ -7239,55 +7297,6 @@ if (interaction.commandName === "auctionlist") {
   });
 }
 
-  if (interaction.commandName === "editblist") {
-  const GUARDIAN_ROLE_ID = "1483241188868882657";
-
-  const hasPermission =
-    interaction.member.permissions.has("Administrator") ||
-    interaction.member.roles.cache.has(GUARDIAN_ROLE_ID);
-
-  if (!hasPermission) {
-    return interaction.reply({
-      content: "❌ You do not have permission to use this command.",
-      ephemeral: true
-    });
-  }
-
-  const messageId = interaction.options.getString("messageid");
-  const growid = interaction.options.getString("growid");
-  const reason = interaction.options.getString("reason");
-
-  try {
-    const message = await interaction.channel.messages.fetch(messageId);
-
-    const oldLines = message.content.split("\n");
-
-    const proofLine =
-      oldLines.find(line =>
-        line.toLowerCase().includes("blacklisted & proof by")
-      ) || `**Blacklisted & Proof By:** ${interaction.user}`;
-
-    const newContent =
-`**GrowID:** ${growid}
-**Reason:** ${reason}
-${proofLine}`;
-
-    await message.edit(newContent);
-
-    return interaction.reply({
-      content: `✅ Blacklist message updated successfully.\n**GrowID:** ${growid}\n**Reason:** ${reason}`,
-      ephemeral: true
-    });
-
-  } catch (err) {
-    console.error("editblist error:", err);
-
-    return interaction.reply({
-      content: "❌ I could not edit that message. Make sure the message ID is correct and the message is in this channel.",
-      ephemeral: true
-    });
-  }
-}
   if (interaction.commandName === "selectteam") {
   const targetUser = interaction.options.getUser("user");
 
@@ -9417,8 +9426,8 @@ await sendBlistLog(client, {
 
   const embed = new EmbedBuilder()
     .setTitle("Blacklist Request")
-      .setThumbnail("https://media.discordapp.net/attachments/1413402708949471335/1539413485971185705/New_Piskel_37.png?ex=6a863a07&is=6a84e887&hm=0e1c1ed64d1ac7e470544c4298fc7f0cfca40ac70ad0e041bd9e0d2714040be8&=&format=webp&quality=lossless")
-    .setColor("Red")
+.setThumbnail(BLIST_THUMBNAIL)
+.setColor("Yellow")
     .addFields(
       {
         name: "GrowID",
@@ -9448,21 +9457,6 @@ await sendBlistLog(client, {
       inline: true
     });
   }
-
-  const proofEmbeds = [];
-
-if (images.length > 0) {
-  embed.setImage(images[0].url);
-}
-
-for (let i = 1; i < images.length; i++) {
-  proofEmbeds.push(
-    new EmbedBuilder()
-      .setColor("Red")
-      .setTitle(`Proof Image ${i + 1}`)
-      .setImage(images[i].url)
-  );
-}
 
   const isGuardian = GUARDIAN_BLACKLIST_ROLES.some(roleId =>
   interaction.member.roles.cache.has(roleId)
@@ -9500,13 +9494,6 @@ imageUrls: imageUrls,
     throw new Error(`Could not permanently save ${growid}`);
   }
 
-  if (saveResult.alreadyExists) {
-  return interaction.reply({
-    content: `**${growid}** is already blacklisted.`,
-    ephemeral: true
-  });
-}
-
 await finalChannel.send({
   content: message
 });
@@ -9522,24 +9509,36 @@ await sendBlistLog(client, {
     `**Proof By:** ${proofUser}\n` +
     `**Duration:** ${durationText || "Permanent"}`
 });
-  await proofChannel.send({
-    content:
-`**Guardian Blacklist Notification**
+const guardianEmbed = EmbedBuilder.from(embed)
+  .setTitle("Guardian Blacklist Notification")
+  .setColor("Yellow")
+  .setThumbnail(BLIST_THUMBNAIL)
+  .setDescription(
+    `<@${interaction.user.id}> has directly ${
+      saveResult.updated ? "updated the blacklist for" : "blacklisted"
+    } **${growid}**.`
+  )
+  .addFields({
+    name: "Approval",
+    value: "Bypassed — Guardian role",
+    inline: false
+  })
+  .setFooter({
+    text: "NoobV2 • Moderation System"
+  })
+  .setTimestamp();
 
-<@${interaction.user.id}> has directly blacklisted **${growid}**.
+await proofChannel.send({
+  embeds: [guardianEmbed, ...proofEmbeds],
+  files: images.length ? [] : [getBlacklistBanner()]
+});
 
-**Reason:** ${reason}
-**Proof By:** ${proofUser}${durationText ? `\n**Duration:** ${durationText}` : ""}
-
-**Approval:** Bypassed — Guardian role`
-  });
-
-  return interaction.reply({
-    content: saveResult.alreadyExists
-      ? `ℹ**${growid}** is already blacklisted. Guardian action was logged.`
-      : `**${growid}** has been directly blacklisted. No approval required.`,
-    ephemeral: true
-  });
+return interaction.reply({
+  content: saveResult.updated
+    ? `**${growid}**'s blacklist has been updated.`
+    : `**${growid}** has been directly blacklisted. No approval required.`,
+  ephemeral: true
+});
 }
   const approve = new ButtonBuilder()
     .setCustomId(`approve_blist_${interaction.user.id}`)
@@ -11526,7 +11525,7 @@ await sendBlistLog(client, {
     `**Original Blacklist Reason:** ${blacklistReason}`
 });
     embed
-      .setColor("Green")
+.setColor("Yellow")
       .setFooter({
         text: `Unblacklist Approved by ${interaction.user.tag}`
       });
@@ -11545,7 +11544,7 @@ await sendBlistLog(client, {
   });
 
   embed
-    .setColor("Red")
+.setColor("Yellow")
     .setFooter({
       text: `Unblacklist Denied by ${interaction.user.tag}`
     });
@@ -11585,10 +11584,11 @@ if (interaction.customId.startsWith("approve_")) {
 **Reason**: ${reason}
 **Blacklisted & Proof By**: ${proof}`;
 
-  const imageUrls = interaction.message.embeds
+const imageUrls = interaction.message.embeds
   .map(e => e.image?.url)
-  .filter(Boolean);
-
+  .filter(url =>
+    url && !url.includes("blacklist-banner.png")
+  );
 if (imageUrls.length) {
   message += "\n" + imageUrls.join("\n");
 }
@@ -11608,17 +11608,6 @@ if (!saveResult.success) {
   throw new Error(`Could not save ${growid}`);
 }
 
-if (saveResult.alreadyExists) {
-  embed.setColor("Orange").setFooter({
-    text: "Already Blacklisted"
-  });
-
-return interaction.update({
-  embeds: [embed, ...interaction.message.embeds.slice(1)],
-  components: []
-});
-}
-
 await finalChannel.send({
   content: message
 });
@@ -11634,7 +11623,7 @@ await sendBlistLog(client, {
     `**Approved By:** ${interaction.user}\n` +
     `**Proof By:** ${proof}`
 });
-  embed.setColor("Green").setFooter({ text: "Approved" });
+embed.setColor("Yellow").setFooter({ text: "Approved" });
 
 } else {
 
@@ -11650,7 +11639,7 @@ await sendBlistLog(client, {
   });
 
   embed
-    .setColor("Red")
+.setColor("Yellow")
     .setFooter({
       text: `Denied by ${interaction.user.tag}`
     });
