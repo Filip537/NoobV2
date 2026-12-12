@@ -2000,7 +2000,6 @@ async function sendBlacklistSeparator(channel) {
     console.error("Blacklist separator webhook error:", error);
   }
 }
-}
 async function checkBirthdays(forceCheck = false) {
   const now = getGMT8DateParts();
 
