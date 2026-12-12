@@ -1974,18 +1974,24 @@ async function sendBlacklistSeparator(channel) {
 
     let webhook = webhooks.find(
       hook =>
-        hook.name === "Message Separator" &&
+        (hook.name === "System" ||
+         hook.name === "Message Separator") &&
         hook.owner?.id === client.user.id
     );
 
     if (!webhook) {
       webhook = await channel.createWebhook({
-        name: "Message Separator",
+        name: "System",
         reason: "Automatic blacklist message separator"
+      });
+    } else if (webhook.name !== "System") {
+      await webhook.edit({
+        name: "System"
       });
     }
 
     await webhook.send({
+      username: "System",
       content: "# ---------------------------",
       allowedMentions: { parse: [] }
     });
@@ -1994,7 +2000,7 @@ async function sendBlacklistSeparator(channel) {
     console.error("Blacklist separator webhook error:", error);
   }
 }
-
+}
 async function checkBirthdays(forceCheck = false) {
   const now = getGMT8DateParts();
 
@@ -5568,6 +5574,8 @@ await proofChannel.send({
   embeds: [guardianEmbed]
 });
 
+await sendBlacklistSeparator(proofChannel);
+
 return interaction.editReply({
   content: `✅ **${growid}** has been directly unblacklisted. No approval required.`
 });
@@ -5621,6 +5629,8 @@ await channel.send({
   embeds: [embed],
   components: [row]
 });
+
+await sendBlacklistSeparator(channel);
 
   return interaction.editReply({
     content: "✅ Unblacklist request submitted."
@@ -9482,7 +9492,9 @@ const proofEmbeds = [];
 if (images.length > 0) {
   embed.setImage(images[0].url);
 } else {
-embed.setImage(SERVER_INFO_BANNER);
+embed.setImage(
+  "https://cdn.discordapp.com/attachments/1522529403337183376/1581161610020524113/F84FD9FD-0DD1-49D3-B755-1FDB60F0E455.jpg"
+);
 }
 
 for (let i = 1; i < images.length; i++) {
@@ -9563,6 +9575,8 @@ await proofChannel.send({
   embeds: [guardianEmbed, ...proofEmbeds]
 });
 
+await sendBlacklistSeparator(proofChannel);
+
 return interaction.editReply({
   content: saveResult.updated
     ? `**${growid}**'s blacklist has been updated.`
@@ -9593,6 +9607,8 @@ await channel.send({
   embeds: [embed, ...proofEmbeds],
   components: [row]
 });
+
+await sendBlacklistSeparator(channel);
 
 return interaction.editReply({
   content: "Blacklist request submitted."
@@ -11599,7 +11615,8 @@ const imageUrls = interaction.message.embeds
   .filter(url =>
     url &&
     !url.includes("blacklist-banner.png") &&
-    !url.includes(SERVER_INFO_BANNER.split("?")[0])
+    !url.includes(SERVER_INFO_BANNER.split("?")[0]) &&
+    !url.includes("1581161610020524113")
   );
 if (imageUrls.length) {
   message += "\n" + imageUrls.join("\n");
