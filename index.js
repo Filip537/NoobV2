@@ -9801,26 +9801,10 @@ const row = new ActionRowBuilder()
 
 const channel = await client.channels.fetch(PENDING_CHANNEL);
 
-if (!channel?.isTextBased()) {
-  throw new Error("Blacklist request channel unavailable.");
-}
-
-  return interaction.editReply({
-    content: "✅ Blacklist request submitted."
-  });
-
-}
 
 // ================= REPORT PLAYER (BETA) =================
 if (interaction.commandName === "report") {
 try {
-  await interaction.deferReply({
-    ephemeral: true
-  });
-} catch (error) {
-  console.error("[DUPLICATE REPORT]", error.message);
-  return;
-}
   const growid = interaction.options.getString("growid");
   const reason = interaction.options.getString("reason");
   const proof = interaction.options.getAttachment("proof");
