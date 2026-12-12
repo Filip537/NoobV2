@@ -9545,13 +9545,14 @@ await sendBlistLog(client, {
     `**Duration:** ${durationText || "Permanent"}`
 });
 const guardianEmbed = EmbedBuilder.from(embed)
-  .setTitle("Guardian Blacklist Notification")
+  .setTitle("NoobV2 Blacklist System")
   .setColor("Yellow")
   .setThumbnail(BLIST_THUMBNAIL)
   .setDescription(
-    `<@${interaction.user.id}> has directly ${
-      saveResult.updated ? "updated the blacklist for" : "blacklisted"
-    } **${growid}**.`
+    `<@${interaction.user.id}> has blacklisted **${growid}** with the reason **${reason}** by ${proofUser}.`
+  )
+  .setFields(
+    embed.data.fields.filter(field => field.name === "Duration")
   )
   .setFooter({
     text: "NoobV2 Blist System"
