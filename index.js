@@ -5835,7 +5835,6 @@ await channel.send({
     console.error("[UNBLIST ERROR]", error);
 
     return interaction.editReply({
-      content: "❌ Unblacklist processing failed. Please check the blacklist records before retrying."
     }).catch(console.error);
   }
 }
@@ -9687,6 +9686,8 @@ const proofEmbeds = [];
 
 if (images.length > 0) {
   embed.setImage(images[0].url);
+} else {
+  embed.setImage("attachment://blacklist-banner.png");
 }
 
 for (let i = 1; i < images.length; i++) {
@@ -9768,7 +9769,10 @@ const guardianEmbed = EmbedBuilder.from(embed)
   .setTimestamp();
 
 await proofChannel.send({
-  embeds: [guardianEmbed, ...proofEmbeds]
+  embeds: [guardianEmbed, ...proofEmbeds],
+  files: images.length
+    ? []
+    : [getBlacklistBanner()]
 });
 
 return interaction.editReply({
@@ -9801,26 +9805,10 @@ if (!channel?.isTextBased()) {
   throw new Error("Blacklist request channel unavailable.");
 }
 
-await channel.send({
-  embeds: [embed, ...proofEmbeds],
-  files: images.length
-    ? []
-    : [getBlacklistBanner()],
-  components: [row],
-  nonce: interaction.id,
-  enforceNonce: true
-});
   return interaction.editReply({
     content: "✅ Blacklist request submitted."
   });
 
-} catch (error) {
-  console.error("[ADDBLIST ERROR]", error);
-
-  return interaction.editReply({
-    content: "❌ Blacklist processing failed. Please check the blacklist records before retrying."
-  }).catch(console.error);
-}
 }
 
 // ================= REPORT PLAYER (BETA) =================
