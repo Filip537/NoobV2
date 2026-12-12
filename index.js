@@ -5763,15 +5763,14 @@ const guardianEmbed = new EmbedBuilder()
       inline: false
     }
   )
-  .setImage("attachment://blacklist-banner.png")
+
   .setFooter({
-    text: "NoobV2 • Moderation System"
+    text: "NoobV2 Blist System"
   })
   .setTimestamp();
 
 await proofChannel.send({
-  embeds: [guardianEmbed],
-  files: [getBlacklistBanner()]
+  embeds: [guardianEmbed]
 });
 
 return interaction.editReply({
@@ -5782,7 +5781,6 @@ const embed = new EmbedBuilder()
   .setTitle("Unblacklist Request")
 .setColor("Yellow")
 .setThumbnail(BLIST_THUMBNAIL)
-.setImage("attachment://blacklist-banner.png")
   .addFields(
     {
       name: "GrowID",
@@ -5826,7 +5824,6 @@ if (!channel?.isTextBased()) {
 
 await channel.send({
   embeds: [embed],
-  files: [getBlacklistBanner()],
   components: [row]
 });
 
@@ -9605,7 +9602,7 @@ if (
     !image.contentType?.startsWith("image/")
   )
 ) {
-  return interaction.reply({
+return interaction.editReply({
     content: "Please upload valid proof images."
   });
 }
@@ -9690,10 +9687,6 @@ const proofEmbeds = [];
 
 if (images.length > 0) {
   embed.setImage(images[0].url);
-} else {
-  embed.setImage(
-    "attachment://blacklist-banner.png"
-  );
 }
 
 for (let i = 1; i < images.length; i++) {
@@ -9775,8 +9768,7 @@ const guardianEmbed = EmbedBuilder.from(embed)
   .setTimestamp();
 
 await proofChannel.send({
-  embeds: [guardianEmbed, ...proofEmbeds],
-  files: images.length ? [] : [getBlacklistBanner()]
+  embeds: [guardianEmbed, ...proofEmbeds]
 });
 
 return interaction.editReply({
