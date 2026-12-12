@@ -85,15 +85,6 @@ new SlashCommandBuilder()
       .setDescription("Third proof image")
       .setRequired(false)
   ),
-
-new SlashCommandBuilder()
-  .setName("editblist")
-  .setDescription("Edit an approved blacklist message")
-  .addStringOption(o =>
-    o.setName("messageid")
-      .setDescription("Blacklist message ID")
-      .setRequired(true)
-  ),
   new SlashCommandBuilder()
   .setName("myfuture")
   .setDescription("Discover your randomly generated future"),
