@@ -44,7 +44,15 @@ new SlashCommandBuilder()
       .setMinValue(1900)
       .setMaxValue(new Date().getFullYear())
   ),
-
+new SlashCommandBuilder()
+  .setName("viewpoll")
+  .setDescription("Privately view who voted for each poll option")
+  .addStringOption(option =>
+    option
+      .setName("messageid")
+      .setDescription("Message ID of the poll")
+      .setRequired(true)
+  ),
 new SlashCommandBuilder()
   .setName("addblist")
   .setDescription("Add user to blacklist")
