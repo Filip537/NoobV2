@@ -113,10 +113,10 @@ async function create(interaction) {
     });
   }
 
-  const visible = interaction.options.getBoolean("visible");
-  const question = interaction.options.getString("question").trim();
-  const raw = interaction.options.getString("options");
-  const duration = interaction.options.getString("duration").trim();
+const visible = interaction.options.getBoolean("visible") ?? false;
+const question = (interaction.options.getString("question") ?? "").trim();
+const raw = interaction.options.getString("options") ?? "";
+const duration = (interaction.options.getString("duration") ?? "").trim();
 
   const options = raw.split("|").map(x => x.trim());
 
@@ -299,7 +299,7 @@ async function checkExpired(client) {
 
   for (const poll of Object.values(data)) {
 if (
-  (poll.status !== "open" && poll.status !== "ended") ||
+  poll.status !== "open" ||
   Date.now() < poll.endsAt ||
   closing.has(poll.id)
 ) continue;
