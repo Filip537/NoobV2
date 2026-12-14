@@ -325,7 +325,8 @@ new SlashCommandBuilder()
   ),
 
 testLevelCommand.data,
-worldcup.data
+worldcup.data,
+require("./feature/mute.js").data
 ].map(c => c.toJSON());
 
 const rest = new REST({ version: "10" }).setToken(process.env.TOKEN);
