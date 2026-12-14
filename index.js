@@ -3929,7 +3929,7 @@ async function logSpkUsage(interaction) {
     console.error("[SPK LOG ERROR]", error);
   }
 }
-const roleSelection = require("./feature/roleSelection.js");
+const roleSelection = require("./feature/roleselector.js");
 
 client.on("interactionCreate", async (interaction) => {
 
