@@ -3931,7 +3931,17 @@ async function logSpkUsage(interaction) {
 }
 client.on("interactionCreate", async (interaction) => {
 
-  
+  if (
+
+    interaction.isChatInputCommand() &&
+
+    interaction.commandName === "mute"
+
+  ) {
+
+    return await muteFeature.execute(interaction);
+
+  }
 // ==========================================
 // GACHA
 // ==========================================
@@ -13095,6 +13105,14 @@ client.on("guildAuditLogEntryCreate", async (entry, guild) => {
     `audit-${entry.id}`
   );
 });
+
+// ==========================================
+// TEMPORARY MUTE SYSTEM
+// ==========================================
+
+const muteFeature = require("./feature/mute.js");
+
+muteFeature.init(client);
 
 streak.init(client);
 
