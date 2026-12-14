@@ -12670,11 +12670,264 @@ client.on("guildMemberUpdate", async (oldMember, newMember) => {
     ).catch(() => {});
   }
 });
-async function sendLog(channelId, embed) {
-  const channel = await client.channels.fetch(channelId).catch(() => null);
-  if (!channel) return;
-  await channel.send({ embeds: [embed] }).catch(() => {});
+
+const PROTECTED_LOG_FILE = path.join(
+  __dirname,
+  "protectedLogs.json"
+);
+
+let protectedLogs = {};
+let protectedLogQueue = Promise.resolve();
+
+// ==========================================
+// LOAD PROTECTED LOGS
+// ==========================================
+
+if (fs.existsSync(PROTECTED_LOG_FILE)) {
+  try {
+    protectedLogs = JSON.parse(
+      fs.readFileSync(PROTECTED_LOG_FILE, "utf8")
+    );
+  } catch (error) {
+    console.error(
+      "[PROTECTED LOGS] Failed to load database:",
+      error
+    );
+
+    throw error;
+  }
 }
+
+// ==========================================
+// SAVE PROTECTED LOGS
+// ==========================================
+
+function saveProtectedLogs() {
+  const tempFile = PROTECTED_LOG_FILE + ".tmp";
+
+  fs.writeFileSync(
+    tempFile,
+    JSON.stringify(protectedLogs, null, 2),
+    { mode: 0o600 }
+  );
+
+  fs.renameSync(tempFile, PROTECTED_LOG_FILE);
+}
+
+// ==========================================
+// LOG PROCESSING QUEUE
+// ==========================================
+
+function queueProtectedLog(callback) {
+  protectedLogQueue = protectedLogQueue
+    .then(callback)
+    .catch(error => {
+      console.error("[PROTECTED LOGS]", error);
+    });
+
+  return protectedLogQueue;
+}
+
+// ==========================================
+// DELIVER OR RESTORE LOG
+// ==========================================
+
+async function deliverProtectedLog(
+  record,
+  channelId,
+  verify = false
+) {
+  try {
+    const channel = await client.channels.fetch(channelId);
+
+    if (!channel?.isTextBased() || !channel.send) {
+      return;
+    }
+
+    const previousId = record.messages[channelId];
+
+    if (previousId && !verify) {
+      return;
+    }
+
+    if (previousId && verify) {
+      try {
+        await channel.messages.fetch({
+          message: previousId,
+          force: true,
+          cache: false
+        });
+
+        return;
+
+      } catch (error) {
+        // Only restore if Discord confirms
+        // that the original message is missing.
+
+        if (Number(error.code) !== 10008) {
+          throw error;
+        }
+
+        delete record.messages[channelId];
+
+        saveProtectedLogs();
+      }
+    }
+
+    const message = await channel.send({
+      embeds: [record.embed],
+      allowedMentions: {
+        parse: []
+      }
+    });
+
+    record.messages[channelId] = message.id;
+
+    saveProtectedLogs();
+
+    console.log(
+      "[PROTECTED LOGS] Delivered:",
+      message.id
+    );
+
+  } catch (error) {
+    console.error(
+      "[LOG DELIVERY FAILED]",
+      channelId,
+      error.message
+    );
+  }
+}
+
+// ==========================================
+// SEND AND PROTECT NEW LOG
+// ==========================================
+
+async function sendLog(channelId, embed, customId) {
+  return queueProtectedLog(async () => {
+    const logId =
+      customId || require("node:crypto").randomUUID();
+
+    if (!protectedLogs[logId]) {
+      protectedLogs[logId] = {
+        embed: typeof embed.toJSON === "function"
+          ? embed.toJSON()
+          : embed,
+
+        createdAt: Date.now(),
+
+        channels: [channelId],
+
+        messages: {}
+      };
+
+      saveProtectedLogs();
+    }
+
+    const record = protectedLogs[logId];
+
+    for (const id of record.channels) {
+      await deliverProtectedLog(record, id);
+    }
+  });
+}
+
+// ==========================================
+// AUTOMATIC LOG RESTORATION
+// ==========================================
+
+function restoreProtectedLogs(messageIds) {
+  return queueProtectedLog(async () => {
+    const deletedIds = new Set(messageIds);
+
+    for (const record of Object.values(protectedLogs)) {
+      for (const channelId of record.channels) {
+        const messageId = record.messages[channelId];
+
+        if (!deletedIds.has(messageId)) {
+          continue;
+        }
+
+        console.log(
+          "[PROTECTED LOGS] Deleted log detected:",
+          messageId
+        );
+
+        delete record.messages[channelId];
+
+        saveProtectedLogs();
+
+        await deliverProtectedLog(
+          record,
+          channelId
+        );
+      }
+    }
+  });
+}
+
+// ==========================================
+// SINGLE MESSAGE DELETION PROTECTION
+// ==========================================
+
+client.on("messageDelete", message => {
+  restoreProtectedLogs([message.id]);
+});
+
+// ==========================================
+// BULK MESSAGE DELETION PROTECTION
+// ==========================================
+
+client.on("messageDeleteBulk", messages => {
+  restoreProtectedLogs([...messages.keys()]);
+});
+
+// ==========================================
+// STARTUP RECOVERY SYSTEM
+// ==========================================
+
+client.once("ready", () => {
+  console.log(
+    "[PROTECTED LOGS] Protection system activated"
+  );
+
+  console.log(
+    "[PROTECTED LOGS] Stored records:",
+    Object.keys(protectedLogs).length
+  );
+
+  // Recover missing logs after restarting.
+
+  queueProtectedLog(async () => {
+    for (const record of Object.values(protectedLogs)) {
+      for (const channelId of record.channels) {
+        await deliverProtectedLog(
+          record,
+          channelId,
+          true
+        );
+      }
+    }
+  });
+
+  // Retry failed deliveries every 60 seconds.
+
+  setInterval(() => {
+    queueProtectedLog(async () => {
+      for (const record of Object.values(protectedLogs)) {
+        for (const channelId of record.channels) {
+          if (!record.messages[channelId]) {
+            await deliverProtectedLog(
+              record,
+              channelId
+            );
+          }
+        }
+      }
+    });
+  }, 60000).unref();
+});
+
 
 client.on("messageDelete", async (message) => {
   if (!message.guild || message.author?.bot) return;
@@ -12771,7 +13024,6 @@ client.on("roleDelete", async (role) => {
 
   await sendLog(ROLE_LOG_CHANNEL, embed);
 });
-
 client.on("roleUpdate", async (oldRole, newRole) => {
   if (oldRole.name === newRole.name) return;
 
@@ -12787,6 +13039,63 @@ client.on("roleUpdate", async (oldRole, newRole) => {
 
   await sendLog(ROLE_LOG_CHANNEL, embed);
 });
+
+const { AuditLogEvent } = require("discord.js");
+
+client.on("guildAuditLogEntryCreate", async (entry, guild) => {
+  if (guild.id !== process.env.GUILD_ID) return;
+
+  const isBan = entry.action === AuditLogEvent.MemberBanAdd;
+  const isKick = entry.action === AuditLogEvent.MemberKick;
+
+  if (!isBan && !isKick) return;
+
+  const target = entry.targetId
+    ? `<@${entry.targetId}>`
+    : "Unknown User";
+
+  const executor = entry.executorId
+    ? `<@${entry.executorId}>`
+    : "Unknown Moderator";
+
+  const embed = new EmbedBuilder()
+    .setTitle(isBan ? "Member Banned" : "Member Kicked")
+    .setColor(isBan ? "Red" : "Orange")
+    .setThumbnail(client.user.displayAvatarURL())
+    .addFields(
+      {
+        name: "User",
+        value: `${target}\nID: ${entry.targetId || "Unknown"}`,
+        inline: true
+      },
+      {
+        name: "Executed By",
+        value:
+          `${executor}${entry.executor?.bot ? " [BOT]" : ""}\n` +
+          `ID: ${entry.executorId || "Unknown"}`,
+        inline: true
+      },
+      {
+        name: "Reason",
+        value: (entry.reason || "No reason provided").slice(0, 1024)
+      },
+      {
+        name: "Server",
+        value: guild.name
+      }
+    )
+    .setFooter({
+      text: `Protected Moderation Log | Audit ID: ${entry.id}`
+    })
+    .setTimestamp(entry.createdTimestamp);
+
+  await sendLog(
+    "1581891469336252628",
+    embed,
+    `audit-${entry.id}`
+  );
+});
+
 streak.init(client);
 
 client.login(process.env.TOKEN);
