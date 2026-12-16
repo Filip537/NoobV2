@@ -1968,6 +1968,457 @@ async function cleanUnknownBirthdays(guild, birthdays) {
 
   return removed;
 }
+// =====================================================
+// NOOBV2 ROLE INFORMATION DIRECTORY
+// =====================================================
+
+const ROLE_INFO_CHANNEL_ID = "1413404813512671285";
+
+const ROLE_INFO_BANNER_URL =
+  "https://cdn.discordapp.com/attachments/1545972889612845056/1582582462947524618/0805122D-07E2-48CA-A3FB-830F546DF82A.png?ex=6b234646&is=6b21f4c6&hm=07b19285f438ec064b6a154589f222fd63b4db6d31866ff2f9765e2af1a9e455&";
+
+const ROLE_INFO_BANNER_PATH = path.join(
+  __dirname,
+  "assets",
+  "role-information.png"
+);
+
+const ROLE_INFO_COLOR = 0xFDD835;
+
+const ROLE_INFO_FOOTER =
+  "NoobV2 • Official Role Directory";
+
+const roleInfoPublishing = new Set();
+
+// =====================================================
+// ROLE CONFIGURATION
+// =====================================================
+
+const MANAGEMENT_INFO_ROLES = [
+  {
+    id: "1446474214755270667",
+    description: "Server leadership and overall management."
+  },
+  {
+    id: "1449413701756256308",
+    description: "Executive management and server operations."
+  },
+  {
+    id: "1470190619212386329",
+    description: "Original NoobV2 administration team."
+  },
+  {
+    id: "1411991650573484073",
+    description: "Responsible for server administration."
+  },
+  {
+    id: "1483241188868882657",
+    description: "Assists with blacklisting and server management."
+  },
+  {
+    id: "1483338429675868203",
+    description: "Provides member assistance through tickets."
+  },
+  {
+    id: "1476701600406835241",
+    description: "New administrators currently in training."
+  },
+  {
+    id: "1455416432752988305",
+    description: "Special role designated for bots."
+  }
+];
+
+const COMMUNITY_INFO_ROLES = [
+  {
+    id: "1571816561055105034",
+    description: "Special recognition for Immortal Sponsors."
+  },
+  {
+    id: "1572862416612757534",
+    description: "Special recognition within the community."
+  },
+  {
+    id: "1479616262223953972",
+    description: "VIP membership for eligible sponsors."
+  },
+  {
+    id: "1502307674883362876",
+    description: "Official members of the NoobV2 Guild."
+  },
+  {
+    id: "1439458805027963034",
+    description: "Members who support our Discord server through boosting."
+  },
+  {
+    id: "1412474556077051965",
+    description: "Members of the NoobV2 community."
+  }
+];
+
+const SPONSOR_INFO_ROLES = [
+  {
+    id: "1449569489338499182",
+    amount: "20 Diamond Locks"
+  },
+  {
+    id: "1449569268315459724",
+    amount: "60 Diamond Locks"
+  },
+  {
+    id: "1449569557445345301",
+    amount: "1 Blue Gem Lock"
+  },
+  {
+    id: "1541083691529273424",
+    amount: "10 Blue Gem Locks"
+  },
+  {
+    id: "1449569731680931941",
+    amount: "25 Blue Gem Locks"
+  },
+  {
+    id: "1449569838778548224",
+    amount: "50 Blue Gem Locks"
+  },
+  {
+    id: "1460469091201449994",
+    amount: "100 Blue Gem Locks"
+  },
+  {
+    id: "1480855881741631621",
+    amount: "180 Blue Gem Locks"
+  },
+  {
+    id: "1496425822645649498",
+    amount: "500 Blue Gem Locks"
+  }
+];
+
+const PUNISHMENT_INFO_ROLES = [
+  "1447558455299674112",
+  "1447587914165784749",
+  "1461732151728013397",
+  "1477293102946455622",
+  "1452551233935114354"
+];
+
+// =====================================================
+// BASE EMBED
+// =====================================================
+
+function createRoleInfoEmbed(title, description) {
+  return new EmbedBuilder()
+    .setColor(ROLE_INFO_COLOR)
+    .setTitle(title)
+    .setThumbnail(
+      client.user.displayAvatarURL({
+        size: 256
+      })
+    )
+    .setDescription(description)
+    .setFooter({
+      text: ROLE_INFO_FOOTER
+    });
+}
+
+// =====================================================
+// ROLE DESCRIPTION FORMATTER
+// =====================================================
+
+function formatRoleInfo(roles) {
+  return roles.map(role =>
+    `<:arrow:1442712798969729087> **<@&${role.id}>**\n` +
+    `> *${role.description}*`
+  ).join("\n\n");
+}
+
+// =====================================================
+// SYSTEM MESSAGE SEPARATOR
+// =====================================================
+
+async function sendRoleInfoSeparator(channel) {
+  try {
+    const webhooks = await channel.fetchWebhooks();
+
+    let webhook = webhooks.find(hook =>
+      (
+        hook.name === "System" ||
+        hook.name === "Message Separator"
+      ) &&
+      hook.owner?.id === client.user.id
+    );
+
+    if (!webhook) {
+      webhook = await channel.createWebhook({
+        name: "System",
+        reason: "Role information message separator"
+      });
+    }
+
+    const message = await webhook.send({
+      username: "System",
+      content: "# ---------------------------",
+      allowedMentions: {
+        parse: []
+      }
+    });
+
+    return {
+      message,
+      webhook
+    };
+
+  } catch (error) {
+    console.warn(
+      "[ROLE INFO SEPARATOR]",
+      error.message
+    );
+
+    // Fallback if webhook permission is missing.
+
+    const message = await channel.send({
+      content: "# ---------------------------",
+      allowedMentions: {
+        parse: []
+      }
+    });
+
+    return { message, webhook: null };
+  }
+}
+
+// =====================================================
+// BANNER LOADER
+// =====================================================
+
+async function loadRoleInfoBanner() {
+  if (fs.existsSync(ROLE_INFO_BANNER_PATH)) {
+    return ROLE_INFO_BANNER_PATH;
+  }
+
+  try {
+    const response = await fetch(
+      ROLE_INFO_BANNER_URL,
+      {
+        signal: AbortSignal.timeout(8000)
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error(
+        `Banner HTTP ${response.status}`
+      );
+    }
+
+    const buffer = Buffer.from(
+      await response.arrayBuffer()
+    );
+
+    fs.mkdirSync(
+      path.dirname(ROLE_INFO_BANNER_PATH),
+      { recursive: true }
+    );
+
+    fs.writeFileSync(
+      ROLE_INFO_BANNER_PATH,
+      buffer
+    );
+
+    return ROLE_INFO_BANNER_PATH;
+
+  } catch (error) {
+    console.warn(
+      "[ROLE INFO BANNER]",
+      error.message
+    );
+
+    return null;
+  }
+}
+
+// =====================================================
+// BUILD INFORMATION EMBEDS
+// =====================================================
+
+function buildRoleInformationEmbeds() {
+
+  // MANAGEMENT
+
+  const managementEmbed = createRoleInfoEmbed(
+    "Management & Administration",
+
+    "*The team responsible for maintaining, " +
+    "protecting and managing NoobV2.*\n\n" +
+
+    formatRoleInfo(MANAGEMENT_INFO_ROLES) +
+
+    "\n\n-# Management roles are assigned " +
+    "by authorized administrators."
+  );
+
+  // COMMUNITY
+
+  const communityEmbed = createRoleInfoEmbed(
+    "Community & Special Recognition",
+
+    "*Recognizing our members, supporters " +
+    "and contributors.*\n\n" +
+
+    formatRoleInfo(COMMUNITY_INFO_ROLES) +
+
+    "\n\n-# Special roles are granted according " +
+    "to their respective eligibility requirements."
+  );
+
+  // SPONSORSHIP
+
+  const sponsorEmbed = createRoleInfoEmbed(
+    "Sponsorship Achievements",
+
+    "Thank you to everyone who contributes " +
+    "towards the NoobV2 community.\n\n" +
+
+    "**Sponsorship Milestones**\n\n" +
+
+    SPONSOR_INFO_ROLES.map(role =>
+      `<:arrow:1442712798969729087> <@&${role.id}>\n` +
+      `> Sponsored more than **${role.amount}**.`
+    ).join("\n\n") +
+
+    "\n\n-# Sponsorship roles recognize " +
+    "contributions made to NoobV2."
+  );
+
+  // PUNISHMENT
+
+  const punishmentEmbed = createRoleInfoEmbed(
+    "Punishment Roles",
+
+    "*Roles used for moderation and " +
+    "disciplinary purposes.*\n\n" +
+
+    PUNISHMENT_INFO_ROLES.map(id =>
+      `<:arrow:1442712798969729087> <@&${id}>`
+    ).join("\n") +
+
+    "\n\n**Important Notice**\n" +
+
+    "These roles are managed exclusively " +
+    "by authorized members of the administration team.\n\n" +
+
+    "-# For questions regarding moderation, " +
+    "please contact the appropriate staff member."
+  );
+
+  return [
+    managementEmbed,
+    communityEmbed,
+    sponsorEmbed,
+    punishmentEmbed
+  ];
+}
+
+// =====================================================
+// PUBLISH ROLE INFORMATION
+// =====================================================
+
+async function publishRoleInformation(guild) {
+  if (roleInfoPublishing.has(guild.id)) {
+    throw new Error(
+      "Role information is already being published."
+    );
+  }
+
+  roleInfoPublishing.add(guild.id);
+
+  const sent = [];
+
+  try {
+    const channel = await guild.channels.fetch(
+      ROLE_INFO_CHANNEL_ID
+    );
+
+    if (!channel?.isTextBased() ||
+        typeof channel.send !== "function") {
+      throw new Error(
+        "Server information channel not found."
+      );
+    }
+
+    const banner = await loadRoleInfoBanner();
+
+    const embeds = buildRoleInformationEmbeds();
+
+    // =============================================
+    // PUBLISH ALL SECTIONS
+    // =============================================
+
+    for (let i = 0; i < embeds.length; i++) {
+
+      const embed = embeds[i];
+
+      const payload = {
+        embeds: [embed],
+        allowedMentions: {
+          parse: []
+        }
+      };
+
+      // Display the banner on the first embed.
+
+      if (i === 0 && banner) {
+        embed.setImage(
+          "attachment://role-information.png"
+        );
+
+        payload.files = [{
+          attachment: banner,
+          name: "role-information.png"
+        }];
+      }
+
+      const message = await channel.send(
+        payload
+      );
+
+      sent.push({
+        message,
+        webhook: null
+      });
+
+      // Send separator after EVERY embed.
+
+      const separator =
+        await sendRoleInfoSeparator(channel);
+
+      sent.push(separator);
+    }
+
+    console.log(
+      "[ROLE INFO] Published successfully."
+    );
+
+    return embeds.length;
+
+  } catch (error) {
+
+    // Roll back only messages from this attempt.
+
+    await Promise.allSettled(
+      sent.map(({ message, webhook }) =>
+        webhook
+          ? webhook.deleteMessage(message.id)
+          : message.delete()
+      )
+    );
+
+    throw error;
+
+  } finally {
+    roleInfoPublishing.delete(guild.id);
+  }
+}
 async function sendBlacklistSeparator(channel) {
   try {
     const webhooks = await channel.fetchWebhooks();
@@ -8596,7 +9047,9 @@ if (interaction.commandName === "help") {
   }
 
   const targetChannel = interaction.options.getChannel("channel");
-
+await interaction.deferReply({
+  ephemeral: true
+});
 const mainEmbed = new EmbedBuilder()
   .setTitle("NoobV2 | Server Information")
   .setColor("Blue")
@@ -8643,10 +9096,29 @@ const mainEmbed = new EmbedBuilder()
     components: [row]
   });
 
-  return interaction.reply({
-    content: `✅ Server info panel sent to ${targetChannel}.`,
-    ephemeral: true
+try {
+  const count = await publishRoleInformation(
+    interaction.guild
+  );
+
+  return interaction.editReply({
+    content:
+      `✅ Server information sent to ${targetChannel}.\n` +
+      `✅ ${count} role information embeds sent to ` +
+      `<#1413404813512671285>.`,
+    allowedMentions: { parse: [] }
   });
+
+} catch (error) {
+  console.error("[ROLE INFORMATION]", error);
+
+  return interaction.editReply({
+    content:
+      "The server information panel was sent, " +
+      "but the role directory could not be published. " +
+      "Check the bot logs."
+  });
+}
 }
 
 if (interaction.commandName === "blist") {
@@ -10288,45 +10760,36 @@ if (value === "admin_guide") {
   });
 }
 
-  if (value === "server_roles") {
-const embed = new EmbedBuilder()
-  .setThumbnail(SERVER_INFO_THUMBNAIL)
-  .setImage(SERVER_INFO_BANNER).setTitle("<:Announcement:1324498827918708746> Server Roles Information")
-.setColor("Blue")
-.setDescription(
-  `<:arrow:1442712798969729087> <@&1455416432752988305> - Special Bot Role\n` +
-  `<:arrow:1442712798969729087> <@&1446474214755270667> - NoobV2 Owner\n` +
-  `<:arrow:1442712798969729087> <@&1449413701756256308> - NoobV2 Co-Owner\n` +
-  `<:arrow:1442712798969729087> <@&1470190619212386329> - NoobV2 Original Admins\n` +
-  `<:arrow:1442712798969729087> <@&1411991650573484073> - NoobV2 Admins\n` +
-  `<:arrow:1442712798969729087> <@&1483338429675868203> - Ticket Supports\n` +
-  `<:arrow:1442712798969729087> <@&1483241188868882657> - Server Guardians → Helps with blacklisting and managing the server\n` +
-  `<:arrow:1442712798969729087> <@&1476701600406835241> - NoobV2 New/Training Admins\n` +
-  `<:arrow:1442712798969729087> <@&1412474556077051965> - NoobV2 Members\n\n` +
-`## <:emoji_19:1422900861541289984> Role Tiers\n` +
-  `<:arrow:1442712798969729087> <@&1449569489338499182> - Players who have sponsored more than 20 Diamond Locks\n` +
-  `<:arrow:1442712798969729087> <@&1449569268315459724> - Players who have sponsored more than 60 Diamond Locks\n` +
-  `<:arrow:1442712798969729087> <@&1449569557445345301> - Players who have sponsored more than 1 Blue Gem Locks\n` +
-  `<:arrow:1442712798969729087> <@&1541083691529273424> - Players who have sponsored more than 10 Blue Gem Locks\n` +
-  `<:arrow:1442712798969729087> <@&1449569731680931941> - Players who have sponsored more than 25 Blue Gem Locks\n` +
-  `<:arrow:1442712798969729087> <@&1449569838778548224> - Players who have sponsored more than 50 Blue Gem Locks\n` +
-  `<:arrow:1442712798969729087> <@&1460469091201449994> - Players who have sponsored more than 100 Blue Gem Locks\n` +
-  `<:arrow:1442712798969729087> <@&1480855881741631621> - Players who have sponsored more than 180 Blue Gem Locks\n` +
-  `<:arrow:1442712798969729087> <@&1496425822645649498> - Players who have sponsored more than 500+ Blue Gem Locks\n\n` +
-
-  `## <:bhammer:1493606035326500874> Punishment Roles\n` +
-  `<:arrow:1442712798969729087> <@&1447558455299674112>, <@&1447587914165784749>, <@&1461732151728013397>, <@&1477293102946455622>, <@&1452551233935114354>\n\n` +
-
-  `## <:bulletin:1447778065512923217> Extra Note\n` +
-  `Please note that some roles are hidden for now and will be added to <#1413404813512671285> soon.`
-);
+if (value === "server_roles") {
   return interaction.reply({
-    embeds: [embed],
+    embeds: [
+      new EmbedBuilder()
+        .setColor(0xFDD835)
+        .setTitle("Server Roles Information")
+        .setThumbnail(
+          client.user.displayAvatarURL({ size: 256 })
+        )
+        .setDescription(
+          "Our official role directory has been " +
+          "organized into separate categories.\n\n" +
+
+          "**Available Categories**\n" +
+          "• Management & Administration\n" +
+          "• Community & Special Recognition\n" +
+          "• Sponsorship Achievements\n" +
+          "• Punishment Roles\n\n" +
+
+          "Visit <#1413404813512671285> " +
+          "to explore the complete role directory."
+        )
+        .setFooter({
+          text: "NoobV2 • Official Role Directory"
+        })
+    ],
     ephemeral: true,
     allowedMentions: { parse: [] }
   });
 }
-
   if (value === "vip_guide") {
 const embed = new EmbedBuilder()
   .setThumbnail(SERVER_INFO_THUMBNAIL)
