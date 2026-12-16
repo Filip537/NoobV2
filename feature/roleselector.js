@@ -1058,20 +1058,19 @@ async function handleButton(interaction) {
       }
 
       // ==========================================
-      // SINGLE SELECTION RULE
+      // ROLE SELECTION RULE
       // ==========================================
 
-      const previousRoles =
-        group === "games"
+      const allowMultiple =
+        group === "games" || group === "ping";
 
-          ? []
-
-          : pool.filter(
-              item =>
-                item.id !== roleId &&
-                member.roles.cache.has(item.id)
-            );
-
+      const previousRoles = allowMultiple
+        ? []
+        : pool.filter(
+            item =>
+              item.id !== roleId &&
+              member.roles.cache.has(item.id)
+          );
       if (
         previousRoles.some(
           item => !getSafeRole(guild, item.id)
