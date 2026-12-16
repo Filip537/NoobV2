@@ -323,7 +323,19 @@ new SlashCommandBuilder()
       .setDescription("Select a member to test")
       .setRequired(true)
   ),
-
+new SlashCommandBuilder()
+  .setName("sendinfo")
+  .setDescription("Publish server information and role directory")
+  .setDefaultMemberPermissions(
+    PermissionFlagsBits.Administrator
+  )
+  .addChannelOption(option =>
+    option
+      .setName("channel")
+      .setDescription("Select the server information channel")
+      .addChannelTypes(ChannelType.GuildText)
+      .setRequired(true)
+  ),
 testLevelCommand.data,
 worldcup.data,
 require("./feature/mute.js").data,
